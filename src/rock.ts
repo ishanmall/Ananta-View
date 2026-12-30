@@ -8,7 +8,7 @@ export interface RockInstance {
   scale?: number; scaleX?: number; scaleY?: number; scaleZ?: number;
   yaw?: number; pitch?: number; hue?: number; moss?: number; wetness?: number; seed?: number;
 }
-export interface RockSystemOptions { isMobile?: boolean; waterLevel?: number; }
+export interface RockSystemOptions { isMobile?: boolean; waterLevel?: number; raytrace?: boolean; }
 
 interface Spec { id: number; dark: Vec3; light: Vec3; vein: Vec3; moss: Vec3; rough: number; strata: number; mossB: number; bump: number; texSc: number; }
 interface RawMesh { pos: Float32Array; norm: Float32Array; extra: Float32Array; idx: Uint32Array; }
@@ -288,47 +288,93 @@ void main(){
   vN=normalize(vec3(pn.x*cy-pn.z*sy,pn.y,pn.x*sy+pn.z*cy));
   vEx=aEx;vSt=aSt;gl_Position=uVP*vec4(vW,1.);}`;
 
-const ROCK_FS = `#version 300 es
+const makeRockFS = (pomSteps: number, shSteps: number) => `#version 300 es
 ${SKY_COMMON_GLSL}
 uniform sampler2D uAlbTex,uNrmTex;
 uniform vec3 uDark,uLight,uVein,uMoss;
 uniform float uRough,uStrata,uMossB,uBump,uTexSc,uWaterLevel;
 in vec3 vW,vN;in vec4 vEx,vSt;out vec4 fragColor;
+
+vec2 domUV(vec3 p,vec3 abN){return abN.y>=abN.x&&abN.y>=abN.z?p.xz:abN.x>=abN.z?p.zy:p.xy;}
+
+vec3 traceRockRelief(vec3 p,vec3 bN,vec3 abN,vec3 V,float dist){
+  if(dist>32.)return p;
+  float fade=1.-smoothstep(14.,32.,dist),nv=max(dot(bN,V),0.24);
+  vec3 stepP=(V-bN*dot(V,bN))*(0.052*uBump*fade/(nv*${pomSteps}.0));
+  float layerH=1.,curH=textureLod(uNrmTex,domUV(p,abN),0.).a,prevH=curH;
+  vec3 curP=p,prevP=p;
+  for(int i=0;i<${pomSteps};i++){
+    if(curH>=layerH)break;
+    prevP=curP;prevH=curH;curP-=stepP;layerH-=1./${pomSteps}.0;
+    curH=textureLod(uNrmTex,domUV(curP,abN),0.).a;
+  }
+  float aD=curH-layerH,bD=prevH-(layerH+1./${pomSteps}.0);
+  return mix(curP,prevP,clamp(aD/max(aD-bD,1e-4),0.,1.));
+}
+
+float traceRockSelfShadow(vec3 p,vec3 bN,vec3 abN,vec3 L,float h0,float dist){
+  if(dist>36.||dot(bN,L)<=0.04)return 1.;
+  float fade=1.-smoothstep(16.,36.,dist),nl=max(dot(bN,L),0.2);
+  vec3 stepP=(L-bN*dot(L,bN))*(0.062*uBump/nl);
+  float sh=1.,hRay=h0+0.04;
+  for(int i=1;i<=${shSteps};i++){
+    float fi=float(i)/${shSteps}.0;
+    float diff=textureLod(uNrmTex,domUV(p+stepP*fi,abN),0.).a-(hRay+fi*0.42);
+    if(diff>0.)sh=min(sh,1.-clamp(diff*3.0,0.,0.78));
+  }
+  return mix(1.,sh,fade);
+}
+
 float oren(vec3 n,vec3 l,vec3 v,float sig){
   float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.04),s2=sig*sig,A=1.-0.5*s2/(s2+0.33),B=0.45*s2/(s2+0.09);
   vec3 lp=l-n*nl,vp=v-n*nv;float cp=dot(lp,vp)/max(length(lp)*length(vp),1e-4);
   return nl*(A+B*max(0.,cp)*sqrt(max(1.-min(nl,nv)*min(nl,nv),0.))*sqrt(max(1.-max(nl,nv)*max(nl,nv),0.))/max(max(nl,nv),0.04));
 }
+
 void main(){
-  vec3 bN=normalize(vN),cv=uCamPos-vW;float dist=length(cv);vec3 V=cv/max(dist,1e-4);
-  vec3 w=pow(abs(bN),vec3(4.));w/=max(w.x+w.y+w.z,1e-4);
-  vec3 p=vW*uTexSc+vec3(vSt.w*17.3,vSt.w*9.1,-vSt.w*13.7);
+  vec3 bN=normalize(vN),abN=abs(bN),cv=uCamPos-vW;float dist=length(cv);vec3 V=cv/max(dist,1e-4);
+  vec3 w=pow(abN,vec3(4.));w/=max(w.x+w.y+w.z,1e-4);
+  vec3 p0=vW*uTexSc+vec3(vSt.w*17.3,vSt.w*9.1,-vSt.w*13.7);
+  vec3 p=traceRockRelief(p0,bN,abN,V,dist);
+
   vec4 aX=texture(uAlbTex,p.zy),aY=texture(uAlbTex,p.xz),aZ=texture(uAlbTex,p.xy);
   vec4 nX=texture(uNrmTex,p.zy),nY=texture(uNrmTex,p.xz),nZ=texture(uNrmTex,p.xy);
-  vec4 a2=texture(uAlbTex,p.xz*2.7+0.37)*w.y+texture(uAlbTex,p.zy*2.7+0.19)*w.x+texture(uAlbTex,p.xy*2.7+0.53)*w.z;
   vec4 albS=aX*w.x+aY*w.y+aZ*w.z;
+  vec4 a2=dist<45.?texture(uAlbTex,domUV(p,abN)*2.7+0.37):albS;
   float hS=nX.a*w.x+nY.a*w.y+nZ.a*w.z,cav=clamp(albS.a*(0.65+0.35*a2.a),0.15,1.);
   float bStr=uBump*(1.-smoothstep(18.,110.,dist)*0.75);
   vec3 tX=(nX.xyz*2.-1.)*vec3(bStr,bStr,1.),tY=(nY.xyz*2.-1.)*vec3(bStr,bStr,1.),tZ=(nZ.xyz*2.-1.)*vec3(bStr,bStr,1.);
   vec3 N=normalize(vec3(bN.x,tX.y+bN.y,tX.x+bN.z)*w.x+vec3(tY.x+bN.x,bN.y,tY.y+bN.z)*w.y+vec3(tZ.x+bN.x,tZ.y+bN.y,bN.z)*w.z);
+
   float tone=clamp(albS.r*0.62+a2.r*0.24+(0.5+0.5*sin(vEx.z*uStrata+hS*3.8))*0.14,0.,1.);
   vec3 alb=mix(uDark,uLight,tone)*mix(vec3(0.86,0.88,0.90),vec3(1.14,1.10,1.04),vSt.x);
   float vein=smoothstep(0.86,0.97,abs(sin((p.x*1.7+p.y*2.3-p.z*1.3)*2.2+hS*4.2)))*smoothstep(0.45,0.85,albS.a);
   alb=mix(alb,uVein,vein*0.32)*(0.55+0.45*cav);
+
   float tideW=1.-smoothstep(uWaterLevel-0.15,uWaterLevel+0.9+0.1*sin(uTime*1.3+vW.x*0.12),vW.y);
   float wet=clamp(max(vSt.z,max(tideW,uRain*0.82)),0.,1.);
   float above=smoothstep(uWaterLevel+0.7,uWaterLevel+2.4,vW.y);
-  float mossM=clamp(smoothstep(0.38,0.86,N.y)*smoothstep(0.35,0.72,1.-cav*0.45+fbm(vW.xz*0.55)*0.55)*uMossB*vSt.y*above,0.,0.9);
+  float mossM=clamp(smoothstep(0.38,0.86,N.y)*smoothstep(0.35,0.72,1.-cav*0.45+noise(vW.xz*0.65)*0.55)*uMossB*vSt.y*above,0.,0.9);
   alb=mix(alb,uMoss*(0.72+0.55*a2.r),mossM);
   alb=mix(alb,vec3(0.035,0.08,0.035),smoothstep(uWaterLevel+0.45,uWaterLevel-0.25,vW.y)*smoothstep(0.35,0.78,hS)*0.55);
   alb=pow(max(alb,vec3(0.005)),vec3(1.+0.52*wet*(1.-0.5*mossM)));
-  vec3 L=uSun.y>-0.03?uSun:uMoon,E=uSun.y>-0.03?sunColor()*3.2:moonColor()*2.15;
-  float rEff=clamp(mix(uRough,0.92,mossM)*(1.-0.68*wet),0.14,0.95);
-  float diff=oren(N,L,V,rEff),ao=clamp(vEx.y*(0.52+0.48*cav),0.24,1.);
-  vec3 amb=mix(clearSky(vec3(0.,1.,0.)),clearSky(normalize(vec3(N.x,0.14,N.z))),0.46)*0.72+vec3(0.11,0.10,0.07)*max(0.,-N.y)*0.55;
+
+  vec3 L=uSun.y>-0.03?uSun:uMoon,E=uSun.y>-0.03?sunColor()*3.15:moonColor()*2.25;
+  float rEff=clamp(mix(uRough,0.92,mossM)*(1.-0.68*wet),0.16,0.95);
+  float microSh=traceRockSelfShadow(p,bN,abN,L,hS,dist);
+  float diff=oren(N,L,V,rEff)*microSh,ao=clamp(vEx.y*(0.52+0.48*cav),0.24,1.);
+  vec3 amb=mix(clearSky(vec3(0.,1.,0.)),clearSky(normalize(vec3(N.x,0.14,N.z))),0.46)*0.68+vec3(0.10,0.09,0.065)*max(0.,-N.y)*0.55;
   vec3 H=normalize(L+V);float f0=mix(0.04,0.02,wet),F=f0+(1.-f0)*pow(1.-max(dot(V,H),0.),5.);
-  float spec=pow(max(dot(N,H),0.),mix(110.,10.,rEff*rEff))*F*(0.05+1.15*wet)*max(dot(N,L),0.);
-  vec3 col=alb*(E*diff*(0.4+0.6*ao)+amb*ao)+E*spec;
+  float spec=pow(max(dot(N,H),0.),mix(96.,10.,rEff*rEff))*F*(0.04+0.95*wet)*max(dot(N,L),0.)*microSh;
+
+  vec3 wetRefl=vec3(0.);
+  if(wet>0.04){
+    vec3 R=reflect(-V,N);R.y=max(R.y,0.01);
+    float Fv=f0+(1.-f0)*pow(1.-max(dot(N,V),0.),5.);
+    wetRefl=clearSky(normalize(R))*Fv*wet*(1.-mossM*0.8)*ao*0.72;
+  }
+
+  vec3 col=alb*(E*diff*(0.4+0.6*ao)+amb*ao)+E*spec+wetRefl;
   float fogD=mix(4200.,780.,clamp(uRain+uTurb*4.5,0.,1.));
   col=mix(col,clearSky(normalize(vec3(-V.x,0.008,-V.z))),1.-exp(-pow(dist/fogD,1.38)));
   fragColor=vec4(clamp(col,vec3(0.),vec3(20000.)),1.);}`;
@@ -337,6 +383,7 @@ export class RockSystem {
   readonly gl: WebGL2RenderingContext;
   readonly sky: SkySystem;
   waterLevel: number;
+  raytrace = true;
   private readonly pRock: GLProgram;
   private readonly albTex: WebGLTexture;
   private readonly nrmTex: WebGLTexture;
@@ -348,7 +395,7 @@ export class RockSystem {
     const mob = options.isMobile ?? false;
     const extA = gl.getExtension("EXT_texture_filter_anisotropic") || gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
     const maxA = extA ? Math.min(8, gl.getParameter(extA.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 1;
-    this.pRock = makeProgram(gl, ROCK_VS, ROCK_FS);
+    this.pRock = makeProgram(gl, ROCK_VS, makeRockFS(mob ? 3 : 4, mob ? 2 : 3));
     const { albTex, nrmTex } = makeRockTextures(gl, mob, extA, maxA);
     this.albTex = albTex; this.nrmTex = nrmTex;
     for (const kind of ROCK_KINDS) {

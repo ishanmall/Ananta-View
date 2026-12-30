@@ -29,10 +29,7 @@ const km = (k: number, s: number) => { const r = k / Math.max(s, 1e-4); return c
 
 const shaders = (simN: number, texelM: number, shSteps: number) => {
   const swash = `float swashH(vec2 p,float t){return 0.08+0.075*sin(t*1.45+p.x*0.025+p.y*0.022)+0.035*sin(t*0.85-p.x*0.018+p.y*0.031);}`;
-  const landFn = `vec4 landFast(sampler2D t,vec2 p,float sz){vec2 u=p/sz+0.5;return(u.x<=0.002||u.x>=0.998||u.y<=0.002||u.y>=0.998)?vec4(-58.,0.,0.,2.2):textureLod(t,u,0.);}
-vec4 landSmooth(sampler2D t,vec2 p,float sz,float n){vec2 u=p/sz+0.5;if(u.x<=0.003||u.x>=0.997||u.y<=0.003||u.y>=0.997)return vec4(-58.,0.,0.,2.2);
-vec2 st=u*n-0.5,f=fract(st),f2=f*f,f3=f2*f,w0=(1.-3.*f+3.*f2-f3)/6.,w1=(4.-6.*f2+3.*f3)/6.,w2=(1.+3.*f+3.*f2-3.*f3)/6.,w3=f3/6.,g0=w0+w1,g1=w2+w3,h0=(1.-w1/g0+f)/n,h1=(1.+w3/g1-f)/n;
-return g0.y*(g0.x*textureLod(t,u-h0,0.)+g1.x*textureLod(t,vec2(u.x+h1.x,u.y-h0.y),0.))+g1.y*(g0.x*textureLod(t,vec2(u.x-h0.x,u.y+h1.y),0.)+g1.x*textureLod(t,u+h1,0.));}`;
+  const landFn = `vec4 landFast(sampler2D t,vec2 p,float sz){vec2 u=p/sz+0.5;return(u.x<=0.002||u.x>=0.998||u.y<=0.002||u.y>=0.998)?vec4(-58.,0.,0.,2.2):textureLod(t,u,0.);}`;
 
   return {
     FOOT_FS: `#version 300 es
@@ -66,68 +63,106 @@ s.a=(texture(uIn,vUv+vec2(0.,d)).r-texture(uIn,vUv-vec2(0.,d)).r)/e;fragColor=s;
     LAND_VS: `#version 300 es
 precision highp float;
 layout(location=0)in vec3 aPos;
-uniform mat4 uVP;uniform sampler2D uLand,uFoot;uniform vec2 uGridCenter,uFootOrigin;uniform float uLandSize,uLandN;
+uniform mat4 uVP;uniform sampler2D uLand,uFoot;uniform vec2 uGridCenter,uFootOrigin;uniform float uLandSize;
 out vec3 vW;out vec2 vP;
 ${landFn}
-void main(){vec2 p=aPos.xz+uGridCenter;vP=p;float r=length(aPos.xz);float h=landSmooth(uLand,p,uLandSize,uLandN).r;
+void main(){vec2 p=aPos.xz+uGridCenter;vP=p;float r=length(aPos.xz);float h=landFast(uLand,p,uLandSize).r;
 vec2 fu=(p-uFootOrigin)/${PATCH}.0+0.5;if(fu.x>0.&&fu.x<1.&&fu.y>0.&&fu.y<1.)h+=textureLod(uFoot,fu,0.).r*smoothstep(0.47,0.30,length(fu-0.5));
 vec3 q=vec3(p.x,h-r*r/(2.*6371000.),p.y);vW=q;gl_Position=uVP*vec4(q,1.);}`,
 
     LAND_FS: `#version 300 es
 ${SKY_COMMON_GLSL}
 uniform sampler2D uLand,uMeta,uFoot;uniform vec2 uFootOrigin;uniform vec3 uAlbL,uAlbD;
-uniform float uLandSize,uLandN,uHasMeta,uRoughSig,uRippleK,uGrainScale,uMoisture,uPolarize,uFlux,uDrift;
+uniform float uLandSize,uHasMeta,uRoughSig,uRippleK,uGrainScale,uMoisture,uPolarize,uFlux,uDrift;
 in vec3 vW;in vec2 vP;out vec4 fragColor;
 ${swash}
 ${landFn}
 vec2 fresQ(float c){c=clamp(c,0.,1.);float ct=sqrt(max(1.-(1.-c*c)/2.3839,0.)),rs=(c-1.544*ct)/max(c+1.544*ct,1e-5),rp=(1.544*c-ct)/max(1.544*c+ct,1e-5);return vec2(rs*rs,rp*rp);}
 float oren(vec3 n,vec3 l,vec3 v,float sig){float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.04),s2=sig*sig,A=1.-0.5*s2/(s2+0.33),B=0.45*s2/(s2+0.09);
 vec3 lp=l-n*nl,vp=v-n*nv;float cp=dot(lp,vp)/max(length(lp)*length(vp),1e-4),sA=sqrt(max(1.-min(nl,nv)*min(nl,nv),0.)),tB=sqrt(max(1.-max(nl,nv)*max(nl,nv),0.))/max(max(nl,nv),0.04);return nl*(A+B*max(0.,cp)*sA*tB);}
-vec3 meadowCol(vec2 p,float h,float bt){vec3 c=mix(vec3(0.055,0.165,0.035),vec3(0.145,0.305,0.058),fbm(p*0.011)*0.65+noise(p*0.075)*0.35);
-c=mix(c,vec3(0.22,0.33,0.072),smoothstep(0.55,0.85,fbm(p*0.024+5.1))*0.55)*(0.82+0.32*noise(p*0.65));return mix(c,vec3(0.24,0.31,0.11),(1.-smoothstep(bt,bt+3.2,h))*0.45);}
-void main(){vec2 p=vP;vec4 ld=landSmooth(uLand,p,uLandSize,uLandN);float h=ld.r,bt=ld.a;vec2 slope=ld.gb;float sLen=length(slope);
-vec4 meta=uHasMeta>0.5?landFast(uMeta,p,uLandSize):vec4(0.);float canAO=meta.r,pathM=meta.g;
-float px=max(length(fwidth(p)),0.002),near=1.-smoothstep(0.006,0.05,px);
-float swH=swashH(p,uTime),wetZ=clamp((1.-smoothstep(swH-0.05,swH+0.68,h))+uRain*0.55,0.,1.);
-float grassW=smoothstep(bt-0.35,bt+1.05,h),rockW=smoothstep(0.56,0.96,sLen)*smoothstep(bt+1.5,bt+8.,h),sandW=1.-grassW;
-vec2 fu=(p-uFootOrigin)/${PATCH}.0+0.5;float fMask=0.;vec4 fC=vec4(0.);
-if(fu.x>0.&&fu.x<1.&&fu.y>0.&&fu.y<1.){fMask=smoothstep(0.47,0.30,length(fu-0.5));fC=texture(uFoot,fu)*fMask;slope+=fC.ba*1.25*(sandW+pathM*0.6);}
-float ripF=(1.-smoothstep(0.012,0.08,px))*sandW*(1.-wetZ*0.85);
-vec2 defW=normalize(uWindDir+slope*0.3);float rPh=dot(p,defW)*uRippleK+noise(p*1.1)*5.5;
-slope+=defW*(cos(rPh)+0.38*cos(2.*rPh-0.3))*0.11*ripF;
-slope+=(vec2(noise(p*135.*uGrainScale),noise(p*135.*uGrainScale+19.7))-0.5)*0.24*near*sandW*(1.-wetZ*0.7)
-  +(vec2(noise(p*14.),noise(p*14.+41.3))-0.5)*0.36*(1.-smoothstep(0.04,0.25,px))*grassW+(vec2(noise(p*2.4),noise(p*2.4+13.2))-0.5)*0.55*rockW;
-vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),cv=uCamPos-vW;float dist=length(cv);vec3 v=cv/max(dist,1e-4);
-bool sUp=uSun.y>-0.03;vec3 L=sUp?uSun:uMoon,E=sUp?sunColor()*3.6:moonColor()*2.2;
-float sh=1.,t=1.2;
-for(int i=0;i<${shSteps};i++){vec3 q=vec3(p.x,h+fC.r,p.y)+L*t;sh=min(sh,smoothstep(-0.008,0.022,(q.y-landFast(uLand,q.xz,uLandSize).r)/t));if(sh<=0.005)break;t*=1.26;}
-if(fMask>0.01){float hN=texture(uFoot,clamp(fu+L.xz*(0.28/${PATCH}.0),0.,1.)).r*fMask;sh*=mix(1.,smoothstep(-0.06,0.02,(fC.r+L.y*0.28)-hN),0.85);}
-float mV=noise(p*0.028)*0.55+noise(p*0.16)*0.30+noise(p*0.85)*0.15;
-vec3 sandC=mix(uAlbD,uAlbL,mV)*(1.+(noise(p*52.*uGrainScale)-0.5)*0.18*near);
-sandC=mix(sandC,vec3(0.42,0.39,0.35),smoothstep(0.78,0.92,noise(p*9.5))*smoothstep(0.55,0.85,noise(p*2.1+7.4))*0.35*near);
-sandC*=1.-clamp(fC.g*(0.16+0.26*max(wetZ,uMoisture)),0.,0.38);
-sandC=mix(sandC,pow(max(sandC,vec3(0.01)),vec3(1.52))*vec3(0.84,0.82,0.78),wetZ);
-vec3 turfC=mix(meadowCol(p,h,bt),vec3(0.21,0.16,0.08),smoothstep(0.54,0.84,noise(p*1.9))*canAO*0.48);
-turfC=mix(turfC,mix(vec3(0.46,0.38,0.26),vec3(0.62,0.54,0.38),noise(p*0.75)),pathM*0.78);
-turfC*=mix(1.,0.68,smoothstep(55.,12.,dist)*(1.-rockW)*(1.-(1.-smoothstep(bt,bt+3.2,h))*0.6)*(1.-pathM));
-vec3 rockC=mix(vec3(0.15,0.16,0.15),vec3(0.30,0.29,0.26),fbm(p*0.08+vec2(h*0.15,-h*0.12)));
-rockC=mix(rockC,vec3(0.11,0.20,0.07),smoothstep(0.68,0.92,n.y)*0.65);
-vec3 alb=mix(mix(sandC,turfC,grassW),rockC,rockW)*(1.-uRain*0.18*grassW);
-float rough=mix(mix(uRoughSig,0.18,wetZ),0.62,grassW),diff=oren(n,L,v,rough);
-vec3 amb=mix(clearSky(vec3(0.,1.,0.)),clearSky(normalize(vec3(n.x,0.16,n.z))),0.45);
-float ao=clamp(1.-smoothstep(0.,0.22,-fC.r)*0.45,0.35,1.)*(1.-canAO*0.56);
-vec3 col=alb*(E*diff*sh*(1.-canAO*0.46)+(amb*0.85+vec3(0.16,0.22,0.10)*E*max(L.y,0.)*0.18)*ao);
-if(sandW>0.05){vec3 hV=normalize(L+v);vec2 fr=fresQ(dot(n,v));float Fq=mix(0.5*(fr.x+fr.y),0.08*fr.x+0.92*fr.y,uPolarize);
-float fW=0.02+0.98*pow(1.-max(dot(n,v),0.),5.);
-col+=(E*pow(max(dot(n,hV),0.),mix(24.,68.,wetZ))*mix(Fq*0.22,fW*2.2,wetZ)*sh+sky(reflect(-v,n))*fW*wetZ*0.55)*sandW;
-if(near>0.02&&wetZ<0.55){vec2 cell=floor(p*(220.*uGrainScale));vec3 gn=normalize(n+(vec3(hash(cell),hash(cell+7.1),hash(cell+3.3))-0.5)*1.3);
-col+=E*pow(max(dot(gn,hV),0.),290.)*step(0.93,hash(cell+11.3))*near*sh*sandW*(1.-wetZ)*mix(2.8,1.2,uPolarize);}
-vec2 perp=vec2(-uWindDir.y,uWindDir.x),wc=vec2(dot(p,uWindDir)-uDrift,dot(p,perp));
-float stM=smoothstep(0.54,0.86,noise(wc*vec2(0.18,1.5))*0.6+noise(wc*vec2(0.45,3.8))*0.4)*sandW*(1.-wetZ)*(1.-smoothstep(18.,95.,dist));
-col=mix(col,uAlbL*(E*0.45*(0.35+0.65*sh)+amb*0.85),stM*uFlux*0.34);}
-float fogD=mix(5200.,820.,clamp(uRain+uTurb*4.,0.,1.));
-col=mix(col,clearSky(normalize(vec3(-v.x,0.008,-v.z))),1.-exp(-pow(dist/fogD,1.4)));
-fragColor=vec4(clamp(col,vec3(0.),vec3(20000.)),1.);}`,
+vec3 meadowCol(vec2 p,float h,float bt){
+  vec3 c=mix(vec3(0.055,0.165,0.035),vec3(0.145,0.305,0.058),noise(p*0.025)*0.65+noise(p*0.12)*0.35);
+  c=mix(c,vec3(0.22,0.33,0.072),smoothstep(0.55,0.85,noise(p*0.045+5.1))*0.5)*(0.84+0.28*noise(p*0.65));
+  return mix(c,vec3(0.24,0.31,0.11),(1.-smoothstep(bt,bt+3.2,h))*0.45);
+}
+void main(){
+  vec2 p=vP;vec4 ld=landFast(uLand,p,uLandSize);float h=ld.r,bt=ld.a;vec2 slope=ld.gb;float sLen=length(slope);
+  vec4 meta=uHasMeta>0.5?landFast(uMeta,p,uLandSize):vec4(0.);float canAO=meta.r,pathM=meta.g;
+  float px=max(length(fwidth(p)),0.002),near=1.-smoothstep(0.006,0.05,px);
+  float swH=swashH(p,uTime),wetZ=clamp((1.-smoothstep(swH-0.05,swH+0.68,h))+uRain*0.55,0.,1.);
+  float grassW=smoothstep(bt-0.35,bt+1.05,h),rockW=smoothstep(0.56,0.96,sLen)*smoothstep(bt+1.5,bt+8.,h),sandW=1.-grassW;
+  vec2 fu=(p-uFootOrigin)/${PATCH}.0+0.5;float fMask=0.;vec4 fC=vec4(0.);
+  if(fu.x>0.&&fu.x<1.&&fu.y>0.&&fu.y<1.){fMask=smoothstep(0.47,0.30,length(fu-0.5));fC=texture(uFoot,fu)*fMask;slope+=fC.ba*1.25*(sandW+pathM*0.6);}
+  if(sandW>0.01){
+    float ripF=(1.-smoothstep(0.012,0.08,px))*sandW*(1.-wetZ*0.85);
+    if(ripF>0.01){vec2 defW=normalize(uWindDir+slope*0.3);float rPh=dot(p,defW)*uRippleK+noise(p*1.1)*5.5;slope+=defW*(cos(rPh)+0.38*cos(2.*rPh-0.3))*0.11*ripF;}
+    if(near>0.01)slope+=(vec2(noise(p*135.*uGrainScale),noise(p*135.*uGrainScale+19.7))-0.5)*0.22*near*sandW*(1.-wetZ*0.7);
+  }
+  if(grassW>0.01&&px<0.25)slope+=(vec2(noise(p*14.),noise(p*14.+41.3))-0.5)*0.34*(1.-smoothstep(0.04,0.25,px))*grassW;
+  if(rockW>0.01)slope+=(vec2(noise(p*2.4),noise(p*2.4+13.2))-0.5)*0.52*rockW;
+
+  vec3 n=normalize(vec3(-slope.x,1.,-slope.y)),cv=uCamPos-vW;float dist=length(cv);vec3 v=cv/max(dist,1e-4);
+  bool sUp=uSun.y>-0.03;vec3 L=sUp?uSun:uMoon,E=sUp?sunColor()*3.15:moonColor()*2.25;
+
+  float sh=1.,t=1.6;
+  if(L.y>0.005){
+    for(int i=0;i<${shSteps};i++){
+      vec3 q=vec3(p.x,h+fC.r,p.y)+L*t;
+      if(q.y>94.)break;
+      sh=min(sh,smoothstep(-0.008,0.024,(q.y-landFast(uLand,q.xz,uLandSize).r)/t));
+      if(sh<=0.01)break;
+      t*=1.46;
+    }
+  }
+  if(fMask>0.01){float hN=texture(uFoot,clamp(fu+L.xz*(0.28/${PATCH}.0),0.,1.)).r*fMask;sh*=mix(1.,smoothstep(-0.06,0.02,(fC.r+L.y*0.28)-hN),0.85);}
+
+  vec3 sandC=vec3(0.);
+  if(sandW>0.01){
+    float mV=noise(p*0.028)*0.55+noise(p*0.16)*0.30+noise(p*0.85)*0.15;
+    sandC=mix(uAlbD,uAlbL,mV)*(1.+(near>0.01?(noise(p*52.*uGrainScale)-0.5)*0.16*near:0.));
+    if(near>0.02)sandC=mix(sandC,vec3(0.42,0.39,0.35),smoothstep(0.78,0.92,noise(p*9.5))*smoothstep(0.55,0.85,noise(p*2.1+7.4))*0.32*near);
+    sandC*=1.-clamp(fC.g*(0.16+0.26*max(wetZ,uMoisture)),0.,0.38);
+    sandC=mix(sandC,pow(max(sandC,vec3(0.01)),vec3(1.52))*vec3(0.84,0.82,0.78),wetZ);
+  }
+  vec3 turfC=vec3(0.);
+  if(grassW>0.01){
+    turfC=mix(meadowCol(p,h,bt),vec3(0.21,0.16,0.08),smoothstep(0.54,0.84,noise(p*1.9))*canAO*0.48);
+    if(pathM>0.01)turfC=mix(turfC,mix(vec3(0.46,0.38,0.26),vec3(0.62,0.54,0.38),noise(p*0.75)),pathM*0.78);
+    turfC*=mix(1.,0.68,smoothstep(55.,12.,dist)*(1.-rockW)*(1.-(1.-smoothstep(bt,bt+3.2,h))*0.6)*(1.-pathM));
+  }
+  vec3 alb=mix(sandC,turfC,grassW);
+  if(rockW>0.01){
+    vec3 rockC=mix(vec3(0.15,0.16,0.15),vec3(0.30,0.29,0.26),noise(p*0.14+vec2(h*0.15,-h*0.12)));
+    rockC=mix(rockC,vec3(0.11,0.20,0.07),smoothstep(0.68,0.92,n.y)*0.65);
+    alb=mix(alb,rockC,rockW);
+  }
+  alb*=1.-uRain*0.18*grassW;
+
+  float rough=mix(mix(uRoughSig,0.20,wetZ),0.64,grassW),diff=oren(n,L,v,rough);
+  vec3 amb=mix(clearSky(vec3(0.,1.,0.)),clearSky(normalize(vec3(n.x,0.16,n.z))),0.45);
+  float ao=clamp(1.-smoothstep(0.,0.22,-fC.r)*0.45,0.35,1.)*(1.-canAO*0.56);
+  vec3 col=alb*(E*diff*sh*(1.-canAO*0.46)+(amb*0.78+vec3(0.14,0.20,0.09)*E*max(L.y,0.)*0.16)*ao);
+
+  if(sandW>0.05){
+    vec3 hV=normalize(L+v);vec2 fr=fresQ(dot(n,v));float Fq=mix(0.5*(fr.x+fr.y),0.08*fr.x+0.92*fr.y,uPolarize);
+    float fW=0.02+0.98*pow(1.-max(dot(n,v),0.),5.);
+    vec3 rDir=reflect(-v,n);rDir.y=max(rDir.y,0.01);
+    col+=(E*pow(max(dot(n,hV),0.),mix(24.,64.,wetZ))*mix(Fq*0.18,fW*1.15,wetZ)*sh+clearSky(normalize(rDir))*fW*wetZ*0.48)*sandW;
+    if(near>0.02&&wetZ<0.55){
+      vec2 cell=floor(p*(220.*uGrainScale));
+      vec3 gn=normalize(n+(vec3(hash(cell),hash(cell+7.1),hash(cell+3.3))-0.5)*1.3);
+      col+=E*pow(max(dot(gn,hV),0.),260.)*step(0.935,hash(cell+11.3))*near*sh*sandW*(1.-wetZ)*mix(1.8,0.85,uPolarize);
+    }
+    if(uFlux>0.02&&dist<95.&&wetZ<0.95){
+      vec2 perp=vec2(-uWindDir.y,uWindDir.x),wc=vec2(dot(p,uWindDir)-uDrift,dot(p,perp));
+      float stM=smoothstep(0.54,0.86,noise(wc*vec2(0.18,1.5))*0.6+noise(wc*vec2(0.45,3.8))*0.4)*sandW*(1.-wetZ)*(1.-smoothstep(18.,95.,dist));
+      col=mix(col,uAlbL*(E*0.42*(0.35+0.65*sh)+amb*0.78),stM*uFlux*0.32);
+    }
+  }
+  float fogD=mix(5200.,820.,clamp(uRain+uTurb*4.,0.,1.));
+  col=mix(col,clearSky(normalize(vec3(-v.x,0.008,-v.z))),1.-exp(-pow(dist/fogD,1.4)));
+  fragColor=vec4(clamp(col,vec3(0.),vec3(20000.)),1.);
+}`,
 
     SALT_VS: `#version 300 es
 precision highp float;
@@ -150,7 +185,7 @@ vAlpha=min(sz,1.)*(1.-smoothstep(10.,17.,length(p-uCenter)))*smoothstep(bt+0.65,
 ${SKY_COMMON_GLSL}
 uniform vec3 uAlbL;in float vAlpha;out vec4 fragColor;
 void main(){float d=length(gl_PointCoord-0.5);if(d>0.5)discard;
-vec3 lit=uAlbL*(sunColor()*2.2+moonColor()*1.4+clearSky(vec3(0.,1.,0.))*0.72);
+vec3 lit=uAlbL*(sunColor()*2.1+moonColor()*1.4+clearSky(vec3(0.,1.,0.))*0.70);
 fragColor=vec4(lit,vAlpha*0.75*(1.-smoothstep(0.18,0.5,d)));}`
   };
 };
@@ -197,9 +232,9 @@ export class SandSystem {
     }
     gl.getExtension("OES_texture_float_linear");
 
-    this.simN = mob ? 256 : 512;
+    this.simN = mob ? 256 : 384;
     this.texelM = PATCH / this.simN;
-    this.saltN = mob ? 10000 : 24000;
+    this.saltN = mob ? 8000 : 18000;
     this.state = {
       wind: sky.state.wind, grainUm: 220, ironPct: 0.75, moisture: 0.08, pol: false, snd: false,
       drift: 0, footOriginX: 0, footOriginZ: 0, uStar: 0.25, uStarT: 0.22, fluxKg: 0, fluxNorm: 0,
@@ -207,13 +242,13 @@ export class SandSystem {
       albedoLight: [0.84, 0.75, 0.56], albedoDark: [0.73, 0.61, 0.42]
     };
 
-    const sh = shaders(this.simN, this.texelM, mob ? 16 : 24);
+    const sh = shaders(this.simN, this.texelM, mob ? 8 : 12);
     this.pFoot = makeProgram(gl, FSQ_VS, sh.FOOT_FS);
     this.pFootNorm = makeProgram(gl, FSQ_VS, sh.FOOT_NORM_FS);
     this.pLand = makeProgram(gl, sh.LAND_VS, sh.LAND_FS);
     this.pSalt = makeProgram(gl, sh.SALT_VS, sh.SALT_FS);
     this.fsqVAO = gl.createVertexArray()!;
-    this.landMesh = this.makeRadialMesh(mob ? 180 : 280);
+    this.landMesh = this.makeRadialMesh(mob ? 160 : 240);
     this.saltMesh = this.makeParticles(this.saltN);
 
     this.dummyTex = gl.createTexture()!;
@@ -427,7 +462,7 @@ export class SandSystem {
     gl.uniformMatrix4fv(u.uVP, false, matVP);
     gl.uniform2f(u.uGridCenter, gridCenter[0], gridCenter[1]);
     gl.uniform2f(u.uFootOrigin, st.footOriginX, st.footOriginZ);
-    gl.uniform1f(u.uLandSize, this.landSize); gl.uniform1f(u.uLandN, this.landN);
+    gl.uniform1f(u.uLandSize, this.landSize);
     gl.uniform1f(u.uHasMeta, metaTex ? 1 : 0);
     gl.uniform3fv(u.uAlbL, st.albedoLight); gl.uniform3fv(u.uAlbD, st.albedoDark);
     gl.uniform1f(u.uRoughSig, st.roughSig); gl.uniform1f(u.uRippleK, TAU / st.rippleLambda);
