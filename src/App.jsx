@@ -782,9 +782,6 @@ export default function App() {
             walker.keys.KeyW = true;
             walker.keys.ShiftLeft = true;
             walker.update(dt);
-            const boost = 5.0 * dt;
-            walker._move(-Math.sin(walker.yaw) * boost, -Math.cos(walker.yaw) * boost);
-            walker._settleCamera(dt);
           } else {
             walker.update(dt);
           }
