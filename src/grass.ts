@@ -1,6 +1,3 @@
-// Shared-context WebGL2 island grass system for App.jsx
-// 6-ring forward-shifted GPU toroidal instancing: full max island range (640m)
-
 export interface GrassOptions {
   isMobile?: boolean;
   landSize?: number;
@@ -258,11 +255,6 @@ export class GrassSystem {
   private windSpeed = 6.5;
   private preset = 0;
 
-  private audio: AudioContext | null = null;
-  private gain: GainNode | null = null;
-  private noiseBuf: AudioBuffer | null = null;
-  private soundOn = false;
-
   constructor(gl: WebGL2RenderingContext, sky: any, opts: GrassOptions = {}) {
     this.gl = gl;
     this.sky = sky;
@@ -274,9 +266,7 @@ export class GrassSystem {
     this.grassProg = this.makeProg(GV, GF);
     this.depthProg = this.makeProg(GV, DEPTH_FS);
 
-    // 6 forward-shifted rings reaching full island radius (640m) with identical close-up density
     const total = opts.bladeCount ?? (isMobile ? 165000 : 375000);
-    // [fraction, tileSize, fwdOffset, fadeIn, fadeOut, widthMul]
     const specs: [number, number, number, number, number, number][] = [
       [0.21, isMobile ? 14 : 16, 4.5, 0.0, isMobile ? 10.5 : 12.0, 1.0],
       [0.21, isMobile ? 30 : 34, 12.0, isMobile ? 8.5 : 9.5, isMobile ? 25.0 : 28.0, 1.35],
@@ -373,51 +363,11 @@ export class GrassSystem {
     if (p.preset !== undefined) this.preset = ((Math.trunc(p.preset) % PRESETS.length) + PRESETS.length) % PRESETS.length;
   }
 
-  setAudioEnabled(on: boolean): void {
-    this.soundOn = on;
-    if (on && !this.audio) {
-      const AC = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AC) return;
-      this.audio = new AC();
-      this.noiseBuf = this.audio.createBuffer(1, this.audio.sampleRate * 2, this.audio.sampleRate);
-      const d = this.noiseBuf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      const src = this.audio.createBufferSource();
-      const band = this.audio.createBiquadFilter();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-      band.type = "bandpass";
-      band.frequency.value = 1850;
-      band.Q.value = 0.65;
-      this.gain = this.audio.createGain();
-      this.gain.gain.value = 0;
-      src.connect(band);
-      band.connect(this.gain);
-      this.gain.connect(this.audio.destination);
-      src.start();
-    }
-    if (on) void this.audio?.resume();
-    else void this.audio?.suspend();
-  }
-
-  private playCrunch(vol = 0.14): void {
-    if (!this.soundOn || !this.audio || !this.noiseBuf || this.audio.state !== "running") return;
-    const src = this.audio.createBufferSource();
-    const g = this.audio.createGain();
-    const t = this.audio.currentTime;
-    src.buffer = this.noiseBuf;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-    src.connect(g);
-    g.connect(this.audio.destination);
-    src.start(t, Math.random());
-    src.stop(t + 0.18);
-  }
+  setAudioEnabled(_on: boolean): void {}
 
   pushBend(x: number, z: number, strength = 1): void {
     this.steps.set([x, z, this.time, strength], this.stepAt * 4);
     this.stepAt = (this.stepAt + 1) % 16;
-    this.playCrunch(0.14 * Math.min(strength, 1.2));
   }
 
   trackStep(x: number, z: number, eyeH: number, landY: number, beachTop: number, run: boolean): void {
@@ -439,15 +389,8 @@ export class GrassSystem {
     this.windSpeed = 6.5;
   }
 
-  update(dt: number, landY: number, beachTop: number): void {
-    const paused = !!this.sky?.state?.paused;
-    if (!paused) this.time += dt;
-    if (this.audio && this.gain) {
-      const inGrass = landY > beachTop + 0.2 ? 1 : 0;
-      const wNorm = Math.min(this.windSpeed / 10, 2.2);
-      const target = paused || !this.soundOn ? 0 : inGrass * wNorm * (0.025 + 0.012 * Math.sin(this.time * 1.7));
-      this.gain.gain.setTargetAtTime(target, this.audio.currentTime, 0.25);
-    }
+  update(dt: number, _landY?: number, _beachTop?: number): void {
+    if (!this.sky?.state?.paused) this.time += dt;
   }
 
   private buildLightMatrix(sun: number[], camPos: number[]): Float32Array {
@@ -565,7 +508,6 @@ export class GrassSystem {
 
   dispose(): void {
     const gl = this.gl;
-    void this.audio?.close();
     this.programs.forEach(p => gl.deleteProgram(p));
     this.buffers.forEach(b => gl.deleteBuffer(b));
     this.vaos.forEach(v => gl.deleteVertexArray(v));

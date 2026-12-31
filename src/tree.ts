@@ -33,6 +33,21 @@ interface Program {
 const TWO_PI = Math.PI * 2;
 const GOLDEN_ANGLE = 2.39996;
 
+const vhash = (i: number, j: number, s: number) => {
+  const n = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+};
+
+const clumpNoise = (x: number, z: number, scale: number, seed: number) => {
+  const u = x / scale, v = z / scale;
+  const i = Math.floor(u), j = Math.floor(v);
+  const fu = u - i, fv = v - j;
+  const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
+  const a = vhash(i, j, seed), b = vhash(i + 1, j, seed);
+  const c = vhash(i, j + 1, seed), d = vhash(i + 1, j + 1, seed);
+  return (a + (b - a) * su) + ((c + (d - c) * su) - (a + (b - a) * su)) * sv;
+};
+
 const TREE_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -58,13 +73,15 @@ void main() {
   float y = clamp(aPos.y / 16.0, 0.0, 1.0);
   float bend = y * y * (3.0 - y) * 0.5;
   float ph = o.x * 0.13 + o.z * 0.17;
-  float gust = sin(uTime * 1.3 + ph) + 0.4 * sin(uTime * 3.1 + ph * 2.3);
+  float gustWave = 0.5 + 0.5 * sin(uTime * 0.24 - o.x * 0.028 - o.z * 0.022);
+  float gust = (sin(uTime * 1.15 + ph) + 0.35 * sin(uTime * 2.6 + ph * 2.1)) * (0.45 + 0.85 * gustWave * gustWave);
   vec3 pos = aPos;
   vec3 wDir = vec3(uWindDir.x, 0.0, uWindDir.y);
   vec3 localDir = (wDir * mat3(inst)) / max(sc * sc, 1e-4);
-  pos += localDir * uWind * gust * bend * 1.15;
+  pos += localDir * uWind * gust * bend * 1.05;
+  pos.y -= abs(gust) * uWind * bend * 0.18;
   if (uFoliage > 0.5) {
-    pos.y += sin(uTime * 5.0 + aPos.x * 2.7 + aPos.z * 3.1 + ph) * 0.07 * uWind * aUv.y;
+    pos.y += sin(uTime * 4.6 + aPos.x * 2.7 + aPos.z * 3.1 + ph) * 0.06 * uWind * aUv.y;
   }
   vec4 wp = inst * vec4(pos, 1.0);
   vW = wp.xyz;
@@ -88,12 +105,23 @@ out vec4 o;
 
 void main() {
   vec4 tex = texture(uMap, vUv);
-  if (uFoliage > 0.5 && tex.a < 0.45) discard;
+  float vFar = 0.0;
+  if (uFoliage > 0.5) {
+    vec2 fw = fwidth(vUv) * 512.0;
+    vFar = clamp((log2(max(max(fw.x, fw.y), 1.0)) - 0.8) / 2.4, 0.0, 1.0);
+    float al = mix(tex.a, smoothstep(0.08, 0.28, tex.a), vFar);
+    if (al < 0.42) discard;
+  }
 
   vec3 alb = pow(tex.rgb, vec3(2.2)) * vTint;
   vec3 N = normalize(vN);
   vec3 V = normalize(uCam - vW);
-  if (uFoliage > 0.5 && dot(N, V) < 0.0) N = -N;
+  bool backFace = uFoliage > 0.5 && !gl_FrontFacing;
+  if (backFace) {
+    N = -N;
+    float lum = dot(alb, vec3(0.34, 0.50, 0.16));
+    alb = mix(alb, vec3(0.135, 0.162, 0.095) * (0.65 + 1.05 * lum), 0.48);
+  }
 
   float sunEl = uSun.y;
   float day = smoothstep(-0.08, 0.18, sunEl);
@@ -113,12 +141,13 @@ void main() {
   vec3 c = alb * (skyAmb * hemi + sunCol * diff);
 
   if (uFoliage > 0.5) {
-    float back = pow(max(dot(-V, L), 0.0), 4.0) * 0.85;
-    c += alb * sunCol * back;
+    vec3 Hs = normalize(L + N * 0.60);
+    float trans = pow(clamp(dot(V, -Hs), 0.0, 1.0), 3.2);
+    c += alb * (sunCol * trans * 1.15 + skyAmb * 0.22);
   }
 
-  float specPow = mix(uFoliage > 0.5 ? 24.0 : 12.0, 64.0, uRain);
-  float specStr = mix(uFoliage > 0.5 ? 0.12 : 0.04, 0.35, uRain);
+  float specPow = mix(uFoliage > 0.5 ? mix(24.0, 8.0, vFar) : 12.0, 64.0, uRain);
+  float specStr = mix(uFoliage > 0.5 ? (backFace ? 0.03 : mix(0.12, 0.02, vFar)) : 0.04, 0.35, uRain);
   c += sunCol * pow(max(dot(N, H), 0.0), specPow) * specStr;
 
   float dist = length(uCam - vW);
@@ -160,13 +189,12 @@ export class TreeSystem {
     const isMobile = !!options.isMobile;
     this.prog = this.makeProg(TREE_VS, TREE_FS);
     const mats = this.createMaterials();
-    const m = isMobile ? 0.5 : 1.0;
+    const m = isMobile ? 0.9 : 1.45;
 
     const tallCanopy = this.buildCanopyTree(17, mats);
     const midCanopy = this.buildCanopyTree(12, mats);
     const bushMesh = this.buildBush(mats);
 
-    // Island-wide dense forest
     this.scatter('canopy', tallCanopy, Math.round(160 * m), 0.8, 1.25, 0.75, 16, true);
     this.scatter('canopy', midCanopy, Math.round(240 * m), 0.7, 1.15, 0.55, 11, true);
     this.scatter('palm', this.buildPalm(mats), Math.round(180 * m), 0.75, 1.25, 0.35, 9, false);
@@ -176,7 +204,6 @@ export class TreeSystem {
     this.scatter('fern', this.buildFern(mats), Math.round(1400 * m), 0.65, 1.55, 0, 0, false);
     this.scatter('ground', this.buildGroundCover(mats), Math.round(2200 * m), 0.65, 1.45, 0, 0, false);
 
-    // Dedicated dense mountain forest + mountain bushes
     this.scatter('mountainCanopy', tallCanopy, Math.round(220 * m), 0.75, 1.2, 0.7, 15, false);
     this.scatter('mountainCanopy', midCanopy, Math.round(320 * m), 0.65, 1.1, 0.5, 10, false);
     this.scatter('mountainBush', bushMesh, Math.round(1100 * m), 0.9, 1.85, 0, 0, false);
@@ -597,14 +624,19 @@ export class TreeSystem {
     collHeight: number,
     keepGeom: boolean
   ): void {
-    const placements: [number, number, number, number, number][] = [];
+    const placements: [number, number, number, number, number, number, number][] = [];
     const maxTries = count * 35;
     for (let t = 0; t < maxTries && placements.length < count; t++) {
       const x = this.rand(-this.areaHalfSize, this.areaHalfSize);
       const z = this.rand(-this.areaHalfSize, this.areaHalfSize);
+      const cl = clumpNoise(x, z, 28, this.seed * 0.01) * (0.45 + 0.55 * clumpNoise(x, z, 9, this.seed * 0.03 + 7));
+      if (this.rand() > 0.28 + 1.45 * cl * cl) continue;
       if (this.canPlace(x, z, kind)) {
-        const sc = this.rand(minScale, maxScale);
-        placements.push([x, z, this.rand(0, TWO_PI), sc, this.rand(0.72, 1.18)]);
+        const sc = this.rand(minScale, maxScale) * (0.85 + 0.3 * cl);
+        const v = this.rand(0.68, 1.14), age = this.rand();
+        let tr = v * this.rand(0.92, 1.06), tg = v, tb = v * this.rand(0.84, 0.98);
+        if (age > 0.91) { tr = tr * 0.7 + 0.22; tg = tg * 0.7 + 0.17; tb = tb * 0.7 + 0.07; }
+        placements.push([x, z, this.rand(0, TWO_PI), sc, tr, tg, tb]);
         if (collRadius > 0 && this.onTrunk) {
           this.onTrunk(x, z, collRadius * sc, this.getHeight(x, z) + collHeight * sc);
         }
@@ -621,15 +653,15 @@ export class TreeSystem {
     const dummy = new THREE.Object3D();
 
     for (let i = 0; i < instCount; i++) {
-      const [x, z, rotY, sc, tint] = placements[i];
+      const [x, z, rotY, sc, tr, tg, tb] = placements[i];
       dummy.position.set(x, this.getHeight(x, z) - 0.35, z);
       dummy.rotation.y = rotY;
-      dummy.scale.setScalar(sc);
+      dummy.scale.set(sc * this.rand(0.90, 1.10), sc * this.rand(0.88, 1.14), sc * this.rand(0.90, 1.10));
       dummy.updateMatrix();
       matData.set(dummy.matrix.elements, i * 16);
-      tintData[i * 3] = tint;
-      tintData[i * 3 + 1] = tint;
-      tintData[i * 3 + 2] = tint * 0.9;
+      tintData[i * 3] = tr;
+      tintData[i * 3 + 1] = tg;
+      tintData[i * 3 + 2] = tb;
     }
 
     const gl = this.gl;

@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from "react";
+import * as THREE from "three";
 import { SkySystem, FSQ_VS, makeProgram, clamp, lerp, smoothstep } from "./sky";
 import { SeaSystem } from "./sea";
 import { SandSystem } from "./sand";
 import { RockSystem } from "./rock";
 import { GrassSystem } from "./grass";
 import { TreeSystem } from "./tree";
+import { Walker, CollisionWorld } from "./player";
+import { Ambience } from "./audio";
 
 if (typeof window !== "undefined") {
   const hook = window.__REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -22,8 +25,7 @@ const STYLES = `
 *{box-sizing:border-box}
 html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
 .ev-root{position:relative;width:100%;height:100%;overflow:hidden}
-.ev-root canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
-.ev-root canvas:active{cursor:grabbing}
+.ev-root canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .ev-load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 40%,#0d2538,#061019);z-index:20;transition:opacity .45s}
 .ev-load.done{opacity:0;pointer-events:none}
 .ev-bar{width:220px;height:5px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden}
@@ -33,18 +35,17 @@ html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:#0714
 @media(pointer:coarse),(max-width:900px){.ev-joy{display:block}}
 .ev-ui{position:fixed;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 12px;background:rgba(6,16,24,.64);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.16);border-radius:10px;text-shadow:0 1px 2px #000;transition:opacity .35s,transform .35s;z-index:12}
 .ev-ui.ui-hidden{opacity:0;pointer-events:none;transform:translateY(14px)}
-.ev-ui button,.ev-ui select{font:inherit;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.24);border-radius:6px;padding:4px 9px;cursor:pointer;transition:background .15s}
-.ev-ui select option{background:#0b1c2a;color:#eef6fa}
+.ev-ui button{font:inherit;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.24);border-radius:6px;padding:4px 9px;cursor:pointer;transition:background .15s}
 .ev-ui button:hover{background:rgba(255,255,255,.22)}
 .ev-ui button:active{transform:translateY(1px)}
 .ev-ui .rst{background:rgba(220,74,62,.36);border-color:rgba(255,145,130,.48)}
 .ev-ui .rst:hover{background:rgba(220,74,62,.56)}
-.ev-ui .ah.active{background:rgba(79,195,247,.32);border-color:rgba(124,216,255,.6)}
+.ev-ui .ah.active,.ev-ui .av.active{background:rgba(79,195,247,.32);border-color:rgba(124,216,255,.6)}
 .ev-ui label{display:flex;gap:5px;align-items:center;white-space:nowrap}
 .ev-ui input[type=range]{width:64px;accent-color:#4dd0b8}
 .ev-ui input[type=checkbox]{accent-color:#4dd0b8}
 .ev-info{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.92;font-size:11.5px}
-@media(max-width:760px){.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button,.ev-ui select{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:108px;width:88px;height:88px}}
+@media(max-width:760px){.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:108px;width:88px;height:88px}}
 `;
 
 const BDOWN_FS = `#version 300 es
@@ -149,8 +150,7 @@ export default function App() {
     load: useRef(null), loadTxt: useRef(null), loadBar: useRef(null),
     joy: useRef(null), joyKnob: useRef(null),
     hour: useRef(null), wind: useRef(null), clarity: useRef(null), storm: useRef(null),
-    walk: useRef(null), snd: useRef(null), qual: useRef(null),
-    ah: useRef(null), rst: useRef(null)
+    walk: useRef(null), aerial: useRef(null), ah: useRef(null), rst: useRef(null)
   };
 
   useEffect(() => {
@@ -185,35 +185,8 @@ export default function App() {
       await nextFrame();
       if (!alive) return;
 
-      const CELL = 8, collGrid = new Map();
-      const addCollider = (x, z, r, topY) => {
-        const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL);
-        const z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
-        const c = { x, z, r, topY };
-        for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) {
-          const k = `${gx},${gz}`; let a = collGrid.get(k); if (!a) { a = []; collGrid.set(k, a); } a.push(c);
-        }
-      };
-      const resolveCollisions = (x, z, y) => {
-        const pR = 0.72;
-        for (let it = 0; it < 2; it++) {
-          const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-            const list = collGrid.get(`${cx + dx},${cz + dz}`);
-            if (!list) continue;
-            for (let i = 0; i < list.length; i++) {
-              const c = list[i];
-              if (y > c.topY + 0.45) continue;
-              const rx = x - c.x, rz = z - c.z, d = Math.hypot(rx, rz), minD = c.r + pR;
-              if (d < minD) {
-                const nx = d > 1e-4 ? rx / d : 1, nz = d > 1e-4 ? rz / d : 0;
-                x = c.x + nx * minD; z = c.z + nz * minD;
-              }
-            }
-          }
-        }
-        return [x, z];
-      };
+      const collision = new CollisionWorld({ cellSize: 8 });
+      const addCollider = (x, z, r, topY) => collision.addCircle({ x, z, radius: r, minY: -50, maxY: topY, kind: "solid" });
 
       const makeTex = (w, h, intFmt, fmt, type, filt) => {
         const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -327,7 +300,7 @@ export default function App() {
       if (!alive) return;
 
       const rocks = new RockSystem(gl, sky, { isMobile, waterLevel: 0 });
-      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, wind: 6.5 });
+      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, bladeCount: isMobile ? 180000 : 420000, wind: 6.5 });
       const pBDown = makeProgram(gl, FSQ_VS, BDOWN_FS);
       const pBUp = makeProgram(gl, FSQ_VS, BUP_FS);
       const pComp = makeProgram(gl, FSQ_VS, COMP_FS);
@@ -385,12 +358,11 @@ export default function App() {
         paintMeta(rx, rz, Math.max(sx, sz) * 1.4, 1, 1.0);
       }
 
-      const rockMax = isMobile ? 120 : 240, pebMax = isMobile ? 90 : 180;
-
+      const rockMax = isMobile ? 140 : 250, pebMax = isMobile ? 95 : 180;
       let rc = 0;
       for (let i = 0; i < rockMax * 16 && rc < rockMax; i++) {
         const wx = (rand() - 0.5) * 780, wz = (rand() - 0.5) * 880;
-        if (Math.hypot(wx - SPOT_X, wz - SPOT_Z) < 11) continue;
+        if (Math.hypot(wx - SPOT_X, wz - SPOT_Z) < 10) continue;
         const inf = sampleLand(wx, wz);
         if (inf.h > -1.3 && inf.h < inf.beachTop + 0.55) {
           const kind = rand() < 0.58 ? "coastal" : "basalt", sc = lerp(0.85, 2.5, Math.pow(rand(), 1.35)), sy = sc * lerp(0.68, 1.15, rand());
@@ -424,28 +396,27 @@ export default function App() {
           peb++;
         }
       }
-
       rocks.build();
 
-      setLoad(90, "Growing tropical jungle...");
+      setLoad(90, "Growing dense tropical jungle...");
       await nextFrame();
       if (!alive) return;
 
       const trees = new TreeSystem(gl, sky, {
         isMobile,
-        areaHalfSize: 360,
+        areaHalfSize: 400,
         seed: 7,
         getHeight: sampleH,
         canPlace: (x, z, kind) => {
-          if (Math.hypot(x - SPOT_X, z - SPOT_Z) < 12) return false;
+          if (Math.hypot(x - SPOT_X, z - SPOT_Z) < 8.5) return false;
           if (isPath(x, z)) return false;
           const inf = sampleLand(x, z);
-          if (kind === "palm") return inf.h > inf.beachTop - 0.25 && inf.h < inf.beachTop + 14 && inf.slope < 0.7;
-          if (kind === "mountainCanopy") return inf.h > 9.0 && inf.slope < 1.35;
-          if (kind === "mountainBush") return inf.h > 7.5 && inf.slope < 1.55;
-          if (kind === "canopy" || kind === "bamboo") return inf.h > inf.beachTop + 1.4 && inf.slope < 1.25;
-          if (kind === "bush") return inf.h > inf.beachTop + 0.6 && inf.slope < 1.45;
-          return inf.h > inf.beachTop + 0.5 && inf.slope < 1.5;
+          if (kind === "palm") return inf.h > inf.beachTop - 0.35 && inf.h < inf.beachTop + 16 && inf.slope < 0.85;
+          if (kind === "mountainCanopy") return inf.h > 7.0 && inf.slope < 1.55;
+          if (kind === "mountainBush") return inf.h > 5.5 && inf.slope < 1.75;
+          if (kind === "canopy" || kind === "bamboo") return inf.h > inf.beachTop + 0.9 && inf.slope < 1.45;
+          if (kind === "bush") return inf.h > inf.beachTop + 0.3 && inf.slope < 1.65;
+          return inf.h > inf.beachTop + 0.2 && inf.slope < 1.7;
         },
         onTrunk: (x, z, r, topY) => {
           addCollider(x, z, r, topY);
@@ -456,20 +427,115 @@ export default function App() {
       gl.bindTexture(gl.TEXTURE_2D, metaTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, META_N, META_N, gl.RGBA, gl.UNSIGNED_BYTE, metaData);
 
-      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 1, viewH = 1;
-      let qualMode = "auto", drsScale = isMobile ? 0.75 : 0.95, avgFps = 60, drsTimer = 0;
-      const getTargetDpr = () => {
-        const base = window.devicePixelRatio || 1;
-        if (qualMode === "low") return Math.min(base, 0.8);
-        if (qualMode === "med") return Math.min(base, 1.1);
-        if (qualMode === "high") return Math.min(base, 1.45);
-        return Math.min(base, isMobile ? 1.0 : 1.3) * drsScale;
+      // ---- Player (Walker) & Audio (Ambience) Adapters ----
+      let camNear = 0.2;
+      const camFar = 26000;
+      const threeCam = new THREE.PerspectiveCamera(60, window.innerWidth / Math.max(window.innerHeight, 1), camNear, camFar);
+      const trailStart = [SPOT_X + 6.4, SPOT_Z + 6.6];
+      const trailEnd = [beachPt[0], beachPt[1]];
+      const trailDir = new THREE.Vector3(trailEnd[0] - trailStart[0], 0, trailEnd[1] - trailStart[1]);
+      const trailLen = Math.max(trailDir.length(), 1);
+      trailDir.normalize();
+
+      const trailAdapter = {
+        length: trailLen,
+        pointAt(t, out = new THREE.Vector3()) {
+          const ct = clamp(t, 0, 1);
+          return out.set(lerp(trailStart[0], trailEnd[0], ct), 0, lerp(trailStart[1], trailEnd[1], ct));
+        },
+        tangentAt(_t, out = new THREE.Vector3()) {
+          return out.copy(trailDir);
+        },
+        nearest(x, z, out = {}) {
+          const h = sampleH(x, z);
+          out.t = clamp(1 - smoothstep(0.5, 14.0, h), 0, 1);
+          out.dist = Math.max(0, Math.hypot(x, z) - 480);
+          return out;
+        }
       };
+
+      const terrainAdapter = {
+        height(x, z) { return Math.max(sampleH(x, z), -0.45); },
+        normal(x, z, out = new THREE.Vector3()) {
+          const inf = sampleLand(x, z);
+          return out.set(-inf.gx, 1, -inf.gz).normalize();
+        },
+        sampleField(x, z, out = {}) {
+          const h = sampleH(x, z);
+          out.t = clamp(1 - smoothstep(0.5, 14.0, h), 0, 1);
+          out.dist = Math.max(0, Math.hypot(x, z) - 480);
+          return out;
+        },
+        evalWet(_x, _z, h) { return 1 - smoothstep(0.0, 2.6, h); }
+      };
+
+      const walker = new Walker(threeCam, terrainAdapter, trailAdapter, collision);
+      walker.attach(canvas);
+      if (isMobile) walker.pointerLock = false;
+      walker.placeAt(0.0);
+
+      const ambience = new Ambience({ camera: threeCam, trail: trailAdapter, terrain: terrainAdapter, walker, doc: null });
+      ambience.setWaterfallPosition({ x: beachPt[0], y: 0.5, z: beachPt[1] }, { x: beachPt[0], y: 2.0, z: beachPt[1] });
+
+      // Audio always ON (auto-unlocks on first user gesture + mobile auto-rotate landscape)
+      let audioStarted = false;
+      const startAudioAndOrientation = () => {
+        if (!audioStarted) {
+          audioStarted = true;
+          sea.setAudioEnabled(true);
+          sand.setAudioEnabled(true);
+          ambience.unlock().catch(() => {});
+          ambience.setPaused(false);
+        }
+        if (isMobile && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock("landscape").catch(() => {});
+        }
+      };
+      const gestureEvs = ["pointerdown", "touchstart", "keydown"];
+      gestureEvs.forEach(ev => window.addEventListener(ev, startAudioAndOrientation, { passive: true }));
+
+      const matVP = new Float32Array(16);
+      const tmpVP = new THREE.Matrix4();
+      const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
+
+      // Panoramic Aerial Camera: frames full mountain, sea, clouds, and sun/moon in one shot
+      const aerialTarget = new THREE.Vector3(-12, 34, -75);
+      const applyAerialCam = () => {
+        const L = sky.state.sun[1] > -0.05 ? sky.state.sun : sky.state.moon;
+        const hl = Math.hypot(L[0], L[2]) || 1;
+        const ux = L[0] / hl, uz = L[2] / hl;
+        threeCam.position.set(aerialTarget.x - ux * 340, 108, aerialTarget.z - uz * 340);
+        threeCam.lookAt(aerialTarget.x, aerialTarget.y + 18, aerialTarget.z);
+        if (threeCam.fov !== 66 || threeCam.near !== 1.5) {
+          threeCam.fov = 66; threeCam.near = camNear = 1.5;
+          threeCam.updateProjectionMatrix();
+        }
+      };
+
+      const syncCamera = () => {
+        threeCam.updateMatrixWorld();
+        const e = threeCam.matrixWorld.elements;
+        cam.right = [e[0], e[1], e[2]];
+        cam.up = [e[4], e[5], e[6]];
+        cam.fwd = [-e[8], -e[9], -e[10]];
+        cam.pos = [e[12], e[13], e[14]];
+        cam.tanHalf = Math.tan((threeCam.fov * Math.PI) / 360);
+        cam.aspect = threeCam.aspect;
+        tmpVP.multiplyMatrices(threeCam.projectionMatrix, threeCam.matrixWorldInverse);
+        matVP.set(tmpVP.elements);
+      };
+
+      // Safe high-res DPR cap (prevents WebGL OOM/lag on high-DPI mobile & 4K screens)
+      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 1, viewH = 1, avgFps = 60;
       const resize = () => {
-        const dpr = getTargetDpr();
-        viewW = Math.max(1, Math.floor(window.innerWidth * dpr));
-        viewH = Math.max(1, Math.floor(window.innerHeight * dpr));
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75);
+        const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+        const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        viewW = Math.max(1, Math.floor(w * dpr));
+        viewH = Math.max(1, Math.floor(h * dpr));
         canvas.width = viewW; canvas.height = viewH;
+        threeCam.aspect = w / Math.max(h, 1);
+        threeCam.updateProjectionMatrix();
         freeFBO(sceneFBO); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
         sceneFBO = makeFBO(viewW, viewH, true);
         bloomD = []; bloomU = [];
@@ -478,48 +544,32 @@ export default function App() {
       };
       resize();
       window.addEventListener("resize", resize);
+      window.addEventListener("orientationchange", resize);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
 
-      const START = { posX: SPOT_X + 6.4, posZ: SPOT_Z + 6.6, eyeH: 1.85, yaw: -2.35, pitch: -0.08 };
-      const st = { ...START, targetYaw: START.yaw, targetPitch: START.pitch, camY: 10, autoWalk: false, snd: false, autoHide: true };
-      const matP = new Float32Array(16), matV = new Float32Array(16), matVP = new Float32Array(16);
-      const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
-      let camNear = 0.2, camFar = 26000;
-
-      const updateCam = () => {
-        camNear = clamp(st.eyeH * 0.045, 0.18, 2.8);
-        const asp = window.innerWidth / Math.max(window.innerHeight, 1), f = 1 / Math.tan(Math.PI / 6);
-        cam.tanHalf = 1 / f; cam.aspect = asp;
-        matP.fill(0); matP[0] = f / asp; matP[5] = f; matP[10] = (camFar + camNear) / (camNear - camFar); matP[11] = -1; matP[14] = (2 * camFar * camNear) / (camNear - camFar);
-        const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cx = Math.cos(st.pitch), sx = Math.sin(st.pitch);
-        const fx = -cx * sy, fy = sx, fz = -cx * cy, rx = cy, rz = -sy, ux = sx * sy, uy = cx, uz = sx * cy;
-        const px = st.posX, py = st.camY, pz = st.posZ;
-        cam.fwd = [fx, fy, fz]; cam.right = [rx, 0, rz]; cam.up = [ux, uy, uz]; cam.pos = [px, py, pz];
-        matV.set([rx, ux, -fx, 0, 0, uy, -fy, 0, rz, uz, -fz, 0, -(rx * px + rz * pz), -(ux * px + uy * py + uz * pz), fx * px + fy * py + fz * pz, 1]);
-        for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-          let s = 0; for (let k = 0; k < 4; k++) s += matP[k * 4 + r] * matV[c * 4 + k];
-          matVP[c * 4 + r] = s;
-        }
-      };
-
-      let birdCtx = null, nextBird = 0;
-      const playBird = () => {
-        if (!st.snd || sky.state.sun[1] < -0.04 || sky.state.rain > 0.3) return;
-        if (!birdCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) birdCtx = new AC(); }
-        if (!birdCtx || birdCtx.state !== "running") return;
-        const t0 = birdCtx.currentTime, o = birdCtx.createOscillator(), g = birdCtx.createGain(), f0 = 2200 + Math.random() * 1400;
-        o.type = "sine"; o.frequency.setValueAtTime(f0, t0);
-        o.frequency.exponentialRampToValueAtTime(f0 * (1.18 + Math.random() * 0.2), t0 + 0.075);
-        o.frequency.exponentialRampToValueAtTime(f0 * 0.92, t0 + 0.16);
-        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.015, t0 + 0.025); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
-        o.connect(g); g.connect(birdCtx.destination); o.start(t0); o.stop(t0 + 0.19);
-      };
-
+      const st = { autoWalk: false, aerial: false, autoHide: true };
       let hideTimer = null;
       const schedHide = () => { clearTimeout(hideTimer); if (st.autoHide) hideTimer = setTimeout(() => { if (st.autoHide) uiEl.classList.add("ui-hidden"); }, 3000); };
       const wakeUI = () => { uiEl.classList.remove("ui-hidden"); schedHide(); };
       const wakeEvs = ["pointerdown", "touchstart", "pointermove", "wheel", "keydown"];
       wakeEvs.forEach(ev => window.addEventListener(ev, wakeUI, { passive: true }));
       uiEl.addEventListener("input", wakeUI);
+
+      const setAerial = on => {
+        st.aerial = on;
+        if (refs.aerial.current) {
+          refs.aerial.current.textContent = on ? "Aerial: On" : "Aerial: Off";
+          refs.aerial.current.classList.toggle("active", on);
+        }
+        if (on) {
+          if (document.pointerLockElement) document.exitPointerLock?.();
+          applyAerialCam();
+        } else {
+          threeCam.fov = 60; threeCam.near = camNear = 0.2;
+          threeCam.updateProjectionMatrix();
+        }
+      };
+      refs.aerial.current.onclick = () => setAerial(!st.aerial);
 
       refs.ah.current.onclick = () => {
         st.autoHide = !st.autoHide;
@@ -529,9 +579,9 @@ export default function App() {
       };
       schedHide();
 
-      const keys = {}, ptrs = new Map(), joy = { id: null, x: 0, y: 0 };
-      let pinchDist = 0, tapId = null, tapMoved = 0;
-
+      // Mobile touch joystick & look (maps directly into Walker)
+      const joy = { id: null, x: 0, y: 0 };
+      let lookPtr = null;
       const setJoy = (cx, cy) => {
         if (!joyEl || !joyKnob) return;
         const r = joyEl.getBoundingClientRect(), maxR = r.width * 0.36;
@@ -541,12 +591,15 @@ export default function App() {
         joy.x = dx / maxR; joy.y = -dy / maxR;
         joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
       };
-      const resetJoy = () => { joy.id = null; joy.x = 0; joy.y = 0; if (joyKnob) joyKnob.style.transform = "translate(0,0)"; };
+      const resetJoy = () => {
+        joy.id = null; joy.x = 0; joy.y = 0;
+        if (joyKnob) joyKnob.style.transform = "translate(0,0)";
+        walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false;
+      };
 
       const onJoyDown = e => { e.stopPropagation(); joy.id = e.pointerId; joyEl.setPointerCapture(e.pointerId); setJoy(e.clientX, e.clientY); };
       const onJoyMove = e => { if (e.pointerId === joy.id) { e.stopPropagation(); setJoy(e.clientX, e.clientY); } };
       const onJoyUp = e => { if (e.pointerId === joy.id) { e.stopPropagation(); resetJoy(); } };
-
       if (joyEl) {
         joyEl.addEventListener("pointerdown", onJoyDown);
         joyEl.addEventListener("pointermove", onJoyMove);
@@ -554,73 +607,21 @@ export default function App() {
         joyEl.addEventListener("pointercancel", onJoyUp);
       }
 
-      const onDown = e => {
-        canvas.setPointerCapture(e.pointerId);
-        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (ptrs.size === 1) { tapId = e.pointerId; tapMoved = 0; }
-        else if (ptrs.size === 2) {
-          tapId = null;
-          const [a, b] = [...ptrs.values()];
-          pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-        }
+      const onTouchDown = e => { if (e.pointerType !== "mouse") lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
+      const onTouchMove = e => {
+        if (!lookPtr || e.pointerId !== lookPtr.id || st.aerial) return;
+        walker.yaw -= (e.clientX - lookPtr.x) * 0.0042;
+        walker.pitch = clamp(walker.pitch - (e.clientY - lookPtr.y) * 0.0042, -1.35, 1.35);
+        lookPtr.x = e.clientX; lookPtr.y = e.clientY;
       };
-      const onMove = e => {
-        const p = ptrs.get(e.pointerId);
-        if (!p) return;
-        const dx = e.clientX - p.x, dy = e.clientY - p.y;
-        p.x = e.clientX; p.y = e.clientY;
-        if (ptrs.size === 1) {
-          tapMoved += Math.hypot(dx, dy);
-          st.targetYaw += dx * 0.0042;
-          st.targetPitch = clamp(st.targetPitch + dy * 0.0042, -1.45, 1.45);
-        } else if (ptrs.size === 2) {
-          const [a, b] = [...ptrs.values()];
-          const nd = Math.hypot(a.x - b.x, a.y - b.y);
-          if (pinchDist > 0) st.eyeH = clamp(st.eyeH * Math.exp((pinchDist - nd) * 0.006), 1.5, 185);
-          pinchDist = nd;
-        }
-      };
-      const onUp = e => {
-        if (e.pointerId === tapId && tapMoved < 6) {
-          const nx = (e.clientX / window.innerWidth) * 2 - 1, ny = 1 - (e.clientY / window.innerHeight) * 2;
-          const hit = sand.raycast(cam, nx, ny, sampleH);
-          if (hit) {
-            const inf = sampleLand(hit[0], hit[1]);
-            if (inf.h > inf.beachTop + 0.2) {
-              grass.pushBend(hit[0], hit[1], 1.0);
-            } else if (inf.h > 0.05) {
-              sand.pushStamp(hit[0], hit[1], 0.42, 0.14);
-              sand.playSandCrunch(0.065);
-            }
-          } else {
-            const dx = cam.fwd[0] + cam.right[0] * nx * cam.aspect * cam.tanHalf + cam.up[0] * ny * cam.tanHalf;
-            const dy = cam.fwd[1] + cam.up[1] * ny * cam.tanHalf;
-            const dz = cam.fwd[2] + cam.right[2] * nx * cam.aspect * cam.tanHalf + cam.up[2] * ny * cam.tanHalf;
-            const l = Math.hypot(dx, dy, dz) || 1;
-            if (dy / l < -0.02) { const t = -cam.pos[1] / (dy / l); if (t > 0 && t < 240) sea.pushRipple(cam.pos[0] + (dx / l) * t, cam.pos[2] + (dz / l) * t, 1); }
-          }
-        }
-        ptrs.delete(e.pointerId);
-        if (ptrs.size < 2) pinchDist = 0;
-        if (e.pointerId === tapId) tapId = null;
-      };
-      const onWheel = e => { st.eyeH = clamp(st.eyeH * Math.exp(e.deltaY * 0.0012), 1.5, 185); };
-      const onCtx = e => e.preventDefault();
-      const onKD = e => { keys[e.code] = true; if (e.code === "Space") { e.preventDefault(); sky.state.paused = !sky.state.paused; } };
-      const onKU = e => { keys[e.code] = false; };
-      const onBlur = () => { Object.keys(keys).forEach(k => { keys[k] = false; }); ptrs.clear(); resetJoy(); };
-
-      canvas.addEventListener("pointerdown", onDown); canvas.addEventListener("pointermove", onMove);
-      canvas.addEventListener("pointerup", onUp); canvas.addEventListener("pointercancel", onUp);
-      canvas.addEventListener("wheel", onWheel, { passive: true }); canvas.addEventListener("contextmenu", onCtx);
-      window.addEventListener("keydown", onKD); window.addEventListener("keyup", onKU); window.addEventListener("blur", onBlur);
+      const onTouchUp = e => { if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null; };
+      canvas.addEventListener("pointerdown", onTouchDown);
+      canvas.addEventListener("pointermove", onTouchMove);
+      canvas.addEventListener("pointerup", onTouchUp);
+      canvas.addEventListener("pointercancel", onTouchUp);
 
       const syncWind = w => {
-        sky.setWind(w);
-        sea.setParams({ wind: w });
-        sand.setParams({ wind: w });
-        grass.setParams({ wind: w });
-        trees.setParams({ wind: w });
+        sky.setWind(w); sea.setParams({ wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w });
       };
 
       uiEl.querySelectorAll("[data-h]").forEach(b => {
@@ -628,10 +629,11 @@ export default function App() {
           const h = +b.dataset.h;
           refs.hour.current.value = h;
           sky.setHour(h);
-          st.targetYaw = sky.getAlignedYaw();
+          if (st.aerial) applyAerialCam();
+          else walker.yaw = sky.getAlignedYaw();
         };
       });
-      refs.hour.current.oninput = e => sky.setHour(+e.target.value);
+      refs.hour.current.oninput = e => { sky.setHour(+e.target.value); if (st.aerial) applyAerialCam(); };
       refs.wind.current.oninput = e => syncWind(+e.target.value);
       refs.clarity.current.oninput = e => sea.setParams({ clarity: +e.target.value });
       refs.storm.current.onchange = e => {
@@ -639,14 +641,12 @@ export default function App() {
         sky.setStorm(on); refs.wind.current.value = w;
         sea.setParams({ storm: on, wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w });
       };
-      refs.walk.current.onchange = e => { st.autoWalk = e.target.checked; };
-      refs.snd.current.onchange = e => {
-        const on = e.target.checked; st.snd = on;
-        sea.setAudioEnabled(on); sand.setAudioEnabled(on); grass.setAudioEnabled(on);
-        if (on) birdCtx?.resume();
+      refs.walk.current.onchange = e => {
+        st.autoWalk = e.target.checked;
+        if (st.autoWalk && st.aerial) setAerial(false);
+        walker.setAuto(null);
+        if (!st.autoWalk) { walker.keys.KeyW = false; walker.keys.ShiftLeft = false; }
       };
-      refs.qual.current.value = qualMode;
-      refs.qual.current.onchange = e => { qualMode = e.target.value; resize(); };
 
       const resetAll = () => {
         sky.reset(); sky.setHour(13.8); sky.setWind(6.5, 0.52); sky.setStorm(false);
@@ -654,9 +654,10 @@ export default function App() {
         sand.reset(); sand.setParams({ wind: 6.5, grainUm: 220, ironPct: 0.65, moisture: 0.06 });
         grass.reset(); grass.setParams({ wind: 6.5, preset: 0 });
         trees.reset();
-        st.posX = START.posX; st.posZ = START.posZ; st.eyeH = START.eyeH;
-        st.yaw = st.targetYaw = START.yaw; st.pitch = st.targetPitch = START.pitch; st.autoWalk = false;
-        st.camY = Math.max(sampleH(st.posX, st.posZ), 0) + st.eyeH;
+        setAerial(false);
+        st.autoWalk = false;
+        walker.setAuto(null).placeAt(0.0);
+        walker.keys.KeyW = false; walker.keys.ShiftLeft = false;
         refs.hour.current.value = 13.8; refs.wind.current.value = 6.5; refs.clarity.current.value = 1.15;
         refs.storm.current.checked = false; refs.walk.current.checked = false;
       };
@@ -668,17 +669,19 @@ export default function App() {
 
       disposers.push(() => {
         clearTimeout(hideTimer);
-        window.removeEventListener("resize", resize); wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI));
+        window.removeEventListener("resize", resize);
+        window.removeEventListener("orientationchange", resize);
+        if (window.visualViewport) window.visualViewport.removeEventListener("resize", resize);
+        gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndOrientation));
+        wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI));
         uiEl.removeEventListener("input", wakeUI);
         if (joyEl) {
           joyEl.removeEventListener("pointerdown", onJoyDown); joyEl.removeEventListener("pointermove", onJoyMove);
           joyEl.removeEventListener("pointerup", onJoyUp); joyEl.removeEventListener("pointercancel", onJoyUp);
         }
-        canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
-        canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
-        canvas.removeEventListener("wheel", onWheel); canvas.removeEventListener("contextmenu", onCtx);
-        window.removeEventListener("keydown", onKD); window.removeEventListener("keyup", onKU); window.removeEventListener("blur", onBlur);
-        if (birdCtx) birdCtx.close();
+        canvas.removeEventListener("pointerdown", onTouchDown); canvas.removeEventListener("pointermove", onTouchMove);
+        canvas.removeEventListener("pointerup", onTouchUp); canvas.removeEventListener("pointercancel", onTouchUp);
+        ambience.dispose(); walker.dispose();
         [pBDown, pBUp, pComp].forEach(p => gl.deleteProgram(p.p));
         gl.deleteVertexArray(fsqVAO); gl.deleteTexture(landTex); gl.deleteTexture(metaTex);
         freeFBO(sceneFBO); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
@@ -693,72 +696,75 @@ export default function App() {
         const dt = Math.min((now - lastT) / 1000, 0.05); lastT = now;
         if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
-        if (qualMode === "auto") {
-          drsTimer += dt;
-          if (drsTimer > 0.9) {
-            drsTimer = 0;
-            if (avgFps < 44 && drsScale > 0.56) { drsScale = Math.max(0.55, drsScale - 0.1); resize(); }
-            else if (avgFps > 56 && drsScale < 1.0) { drsScale = Math.min(1.0, drsScale + 0.06); resize(); }
-          }
+        if (joy.id !== null && !st.aerial) {
+          walker.keys.KeyW = joy.y > 0.25; walker.keys.KeyS = joy.y < -0.25;
+          walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25;
         }
 
         sky.update(dt, d => sea.playThunder(d));
 
-        const lookLerp = Math.min(dt * 16, 1);
-        st.yaw += (st.targetYaw - st.yaw) * lookLerp;
-        st.pitch += (st.targetPitch - st.pitch) * lookLerp;
+        if (st.aerial) {
+          applyAerialCam();
+        } else if (!sky.state.paused) {
+          if (st.autoWalk) {
+            walker.keys.KeyW = true;
+            walker.keys.ShiftLeft = true;
+            walker.update(dt);
+            const boost = 5.0 * dt;
+            walker._move(-Math.sin(walker.yaw) * boost, -Math.cos(walker.yaw) * boost);
+            walker._settleCamera(dt);
+          } else {
+            walker.update(dt);
+          }
+        }
+        syncCamera();
 
-        const keyFwd = (keys.KeyW || keys.ArrowUp || st.autoWalk ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-        const keySide = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-        const altIn = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
-        if (altIn !== 0 && !sky.state.paused) st.eyeH = clamp(st.eyeH * Math.exp(altIn * dt * 1.1), 1.5, 185);
+        const px = st.aerial ? aerialTarget.x : walker.pos.x;
+        const pz = st.aerial ? aerialTarget.z : walker.pos.z;
+        const lInf = sampleLand(px, pz), landY = lInf.h;
 
-        const fwd = clamp(keyFwd + joy.y, -1, 1);
-        const side = clamp(keySide + joy.x, -1, 1);
-        const run = !!keys.ShiftLeft || !!keys.ShiftRight;
-        if ((Math.abs(fwd) > 0.02 || Math.abs(side) > 0.02) && !sky.state.paused) {
-          const spd = (run ? 14.5 : st.autoWalk ? 12.0 : 5.0) * (1 + Math.max(0, st.eyeH - 2) * 0.055);
-          const mx = (-Math.sin(st.yaw) * fwd + Math.cos(st.yaw) * side) * spd * dt;
-          const mz = (-Math.cos(st.yaw) * fwd - Math.sin(st.yaw) * side) * spd * dt;
-          const nx = clamp(st.posX + mx, -1000, 1000), nz = clamp(st.posZ + mz, -1000, 1000);
-          const [rx, rz] = resolveCollisions(nx, nz, st.camY);
-          st.posX = rx; st.posZ = rz;
+        // Sea-proximity audio mix
+        const seaProx = st.aerial ? 0.85 : 1 - smoothstep(0.5, 14.0, landY);
+        ambience.setLayerTrim("birds", lerp(0, -24, seaProx));
+        ambience.setLayerTrim("cicada", lerp(0, -22, seaProx));
+        ambience.setLayerTrim("crickets", lerp(0, -22, seaProx));
+        ambience.setLayerTrim("insectEvent", lerp(0, -24, seaProx));
+        ambience.setLayerTrim("rustle", lerp(0, -14, seaProx));
+        ambience.setLayerTrim("falls", lerp(-10, 4, seaProx));
+        ambience.setLayerTrim("brook", lerp(-8, 2, seaProx));
+        ambience.update(dt);
+
+        if (!st.aerial) {
+          const isRun = walker.runBlend > 0.35 || st.autoWalk;
+          sand.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun);
+          grass.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun);
         }
 
-        const lInf = sampleLand(st.posX, st.posZ), landY = lInf.h;
-        st.camY += (Math.max(landY, 0) + st.eyeH - st.camY) * Math.min(dt * 8, 1);
-        sand.trackStep(st.posX, st.posZ, st.eyeH, landY, lInf.beachTop, run);
-        grass.trackStep(st.posX, st.posZ, st.eyeH, landY, lInf.beachTop, run);
-        updateCam();
-
-        sea.update(dt, landY);
-        sand.update(dt, st.posX, st.posZ, landTex);
+        sea.update(dt, st.aerial ? 0 : landY);
+        sand.update(dt, px, pz, landTex);
         grass.update(dt, landY, lInf.beachTop);
         trees.update(dt);
 
-        if (st.snd && landY > 2 && st.eyeH < 36 && sky.state.time > nextBird) {
-          nextBird = sky.state.time + 3.2 + Math.random() * 6.5; playBird();
-        }
         if (now - hudT > 220) {
           hudT = now;
-          const z = landY < 0 ? `Sea Depth ${(-landY).toFixed(1)}m` : landY < lInf.beachTop ? `Beach +${landY.toFixed(1)}m` : `Island +${landY.toFixed(1)}m`;
-          refs.info.current.textContent = `${z} | Alt ${st.eyeH.toFixed(1)}m | ${Math.round(avgFps)} FPS | Hs ${sea.state.hs.toFixed(1)}m`;
+          const z = st.aerial ? "Aerial View" : landY < 0 ? `Sea Depth ${(-landY).toFixed(1)}m` : landY < lInf.beachTop ? `Beach +${landY.toFixed(1)}m` : `Island +${landY.toFixed(1)}m`;
+          refs.info.current.textContent = `${z} | ${Math.round(avgFps)} FPS | Hs ${sea.state.hs.toFixed(1)}m`;
         }
 
-        grass.renderShadow(cam, landTex, metaTex);
+        if (!st.aerial) grass.renderShadow(cam, landTex, metaTex);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fb);
         gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);
         gl.disable(gl.BLEND); gl.depthMask(true);
         gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-        const ctr = [st.posX, st.posZ];
+        const ctr = [px, pz];
         sky.renderSky(cam);
         sand.renderTerrain(cam, matVP, ctr, landTex, metaTex);
         rocks.render(cam, matVP);
         trees.render(cam, matVP);
         grass.render(cam, matVP, landTex, metaTex);
-        sand.renderParticles(cam, matVP, ctr, landTex, sceneFBO.h);
+        if (!st.aerial) sand.renderParticles(cam, matVP, ctr, landTex, sceneFBO.h);
         sea.render(cam, matVP, ctr, landTex);
         sky.renderRain(cam, matVP);
 
@@ -816,6 +822,7 @@ export default function App() {
         <button data-h="13.8">Day</button>
         <button data-h="17.65">Sunset</button>
         <button data-h="0.5">Midnight</button>
+        <button className="av" ref={refs.aerial}>Aerial: Off</button>
         <button className="ah active" ref={refs.ah}>Auto Hide: On</button>
         <button className="rst" ref={refs.rst}>Reset</button>
         <label>Time <input ref={refs.hour} type="range" min="0" max="24" step="0.05" defaultValue="13.8" /></label>
@@ -823,13 +830,6 @@ export default function App() {
         <label>Clarity <input ref={refs.clarity} type="range" min="0.2" max="2.0" step="0.05" defaultValue="1.15" /></label>
         <label><input ref={refs.storm} type="checkbox" /> Storm</label>
         <label><input ref={refs.walk} type="checkbox" /> Auto walk</label>
-        <label><input ref={refs.snd} type="checkbox" /> Audio</label>
-        <select ref={refs.qual} defaultValue="auto">
-          <option value="auto">Auto Res</option>
-          <option value="low">Low</option>
-          <option value="med">Med</option>
-          <option value="high">High</option>
-        </select>
         <span className="ev-info" ref={refs.info}></span>
       </div>
     </div>
