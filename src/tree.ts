@@ -23,7 +23,6 @@ interface DrawBatch {
   indexCount: number;
   instanceCount: number;
   mat: MatInfo;
-  maxDist: number;
 }
 
 interface Program {
@@ -46,8 +45,7 @@ layout(location=6) in vec4 aM3;
 layout(location=7) in vec3 aTint;
 
 uniform mat4 uVP;
-uniform vec3 uCam;
-uniform float uTime, uWind, uFoliage, uMaxDist;
+uniform float uTime, uWind, uFoliage;
 uniform vec2 uWindDir;
 
 out vec3 vW, vN, vTint;
@@ -56,10 +54,6 @@ out vec2 vUv;
 void main() {
   mat4 inst = mat4(aM0, aM1, aM2, aM3);
   vec3 o = inst[3].xyz;
-  if (length(o.xz - uCam.xz) > uMaxDist) {
-    gl_Position = vec4(2.0);
-    return;
-  }
   float sc = length(inst[0].xyz);
   float y = clamp(aPos.y / 16.0, 0.0, 1.0);
   float bend = y * y * (3.0 - y) * 0.5;
@@ -166,24 +160,26 @@ export class TreeSystem {
     const isMobile = !!options.isMobile;
     this.prog = this.makeProg(TREE_VS, TREE_FS);
     const mats = this.createMaterials();
-    const m = isMobile ? 0.45 : 1.0;
+    const m = isMobile ? 0.5 : 1.0;
 
     const tallCanopy = this.buildCanopyTree(17, mats);
     const midCanopy = this.buildCanopyTree(12, mats);
     const bushMesh = this.buildBush(mats);
 
-    this.scatter('canopy', tallCanopy, Math.round(130 * m), 0.85, 1.25, 0.75, 16, true, 900);
-    this.scatter('canopy', midCanopy, Math.round(190 * m), 0.75, 1.15, 0.55, 11, true, 900);
-    this.scatter('palm', this.buildPalm(mats), Math.round(150 * m), 0.75, 1.25, 0.35, 9, false, 700);
-    this.scatter('broadleaf', this.buildBroadleaf(mats), Math.round(300 * m), 0.75, 1.35, 0, 0, false, 240);
-    this.scatter('bamboo', this.buildBamboo(mats), Math.round(75 * m), 0.75, 1.15, 1.1, 8, false, 360);
-    this.scatter('bush', bushMesh, Math.round(520 * m), 0.85, 1.65, 0, 0, true, 320);
-    this.scatter('fern', this.buildFern(mats), Math.round(900 * m), 0.65, 1.55, 0, 0, false, 150);
-    this.scatter('ground', this.buildGroundCover(mats), Math.round(1200 * m), 0.65, 1.45, 0, 0, false, 110);
+    // Island-wide dense forest
+    this.scatter('canopy', tallCanopy, Math.round(160 * m), 0.8, 1.25, 0.75, 16, true);
+    this.scatter('canopy', midCanopy, Math.round(240 * m), 0.7, 1.15, 0.55, 11, true);
+    this.scatter('palm', this.buildPalm(mats), Math.round(180 * m), 0.75, 1.25, 0.35, 9, false);
+    this.scatter('broadleaf', this.buildBroadleaf(mats), Math.round(420 * m), 0.75, 1.35, 0, 0, false);
+    this.scatter('bamboo', this.buildBamboo(mats), Math.round(95 * m), 0.75, 1.15, 1.1, 8, false);
+    this.scatter('bush', bushMesh, Math.round(750 * m), 0.8, 1.6, 0, 0, true);
+    this.scatter('fern', this.buildFern(mats), Math.round(1400 * m), 0.65, 1.55, 0, 0, false);
+    this.scatter('ground', this.buildGroundCover(mats), Math.round(2200 * m), 0.65, 1.45, 0, 0, false);
 
-    this.scatter('mountainCanopy', tallCanopy, Math.round(180 * m), 0.8, 1.25, 0.7, 15, false, 900);
-    this.scatter('mountainCanopy', midCanopy, Math.round(250 * m), 0.7, 1.15, 0.5, 10, false, 900);
-    this.scatter('mountainBush', bushMesh, Math.round(800 * m), 0.95, 1.9, 0, 0, false, 450);
+    // Dedicated dense mountain forest + mountain bushes
+    this.scatter('mountainCanopy', tallCanopy, Math.round(220 * m), 0.75, 1.2, 0.7, 15, false);
+    this.scatter('mountainCanopy', midCanopy, Math.round(320 * m), 0.65, 1.1, 0.5, 10, false);
+    this.scatter('mountainBush', bushMesh, Math.round(1100 * m), 0.9, 1.85, 0, 0, false);
   }
 
   private rand(min = 0, max = 1): number {
@@ -284,7 +280,13 @@ export class TreeSystem {
     ctx.restore();
   }
 
-  private drawNoisePattern(bg: string, palette: string[], count: number, maxW: number, maxH: number) {
+  private drawNoisePattern(
+    bg: string,
+    palette: string[],
+    count: number,
+    maxW: number,
+    maxH: number
+  ) {
     return (ctx: CanvasRenderingContext2D, w: number, h: number) => {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
@@ -296,16 +298,16 @@ export class TreeSystem {
   }
 
   private createMaterials() {
-    const clumpTex = this.makeTexture(256, 256, ctx => {
-      for (let i = 0; i < 150; i++) {
+    const clumpTex = this.makeTexture(512, 512, ctx => {
+      for (let i = 0; i < 170; i++) {
         const a = this.rand(0, TWO_PI);
-        const r = Math.sqrt(this.rand()) * 85;
+        const r = Math.sqrt(this.rand()) * 170;
         this.drawLeaf(
           ctx,
-          128 + Math.cos(a) * r,
-          128 + Math.sin(a) * r,
-          this.rand(28, 46),
-          this.rand(10, 16),
+          256 + Math.cos(a) * r,
+          256 + Math.sin(a) * r,
+          this.rand(55, 90),
+          this.rand(20, 32),
           a + this.rand(0.8, 2.3),
           this.rand(82, 125),
           this.rand(20, 38)
@@ -313,47 +315,47 @@ export class TreeSystem {
       }
     });
 
-    const frondTex = this.makeTexture(128, 512, ctx => {
+    const frondTex = this.makeTexture(256, 1024, ctx => {
       ctx.strokeStyle = '#6b7a2a';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 7;
       ctx.beginPath();
-      ctx.moveTo(64, 512);
-      ctx.lineTo(64, 10);
+      ctx.moveTo(128, 1024);
+      ctx.lineTo(128, 20);
       ctx.stroke();
-      for (let i = 0; i < 50; i++) {
-        const y = 495 - i * 9;
-        const len = 30 + 45 * Math.sin((Math.PI * (i + 4)) / 56);
+      for (let i = 0; i < 55; i++) {
+        const y = 990 - i * 17;
+        const len = 60 + 90 * Math.sin((Math.PI * (i + 4)) / 62);
         for (const side of [-1, 1]) {
-          this.drawLeaf(ctx, 64, y, len, 6, side * this.rand(0.85, 1.1), this.rand(80, 105), this.rand(24, 36));
+          this.drawLeaf(ctx, 128, y, len, 11, side * this.rand(0.85, 1.1), this.rand(80, 105), this.rand(24, 36));
         }
       }
     });
 
-    const broadTex = this.makeTexture(128, 384, ctx => {
-      this.drawLeaf(ctx, 64, 382, 380, 115, 0, 100, 33);
+    const broadTex = this.makeTexture(256, 768, ctx => {
+      this.drawLeaf(ctx, 128, 766, 760, 230, 0, 100, 33);
       ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       for (let i = 0; i < 9; i++) {
-        const y = this.rand(60, 310);
+        const y = this.rand(120, 620);
         const side = i % 2 ? 1 : -1;
         ctx.beginPath();
-        ctx.moveTo(64 + side * 65, y - 20);
-        ctx.lineTo(64 + side * this.rand(15, 40), y);
+        ctx.moveTo(128 + side * 130, y - 40);
+        ctx.lineTo(128 + side * this.rand(30, 80), y);
         ctx.stroke();
       }
     });
 
     const barkTex = this.makeTexture(
-      128,
       256,
-      this.drawNoisePattern('#54402e', ['#2e2218', '#6f5a43', '#3d3022', '#4f5a2c'], 1400, 5, 22),
+      512,
+      this.drawNoisePattern('#54402e', ['#2e2218', '#6f5a43', '#3d3022', '#4f5a2c'], 2600, 7, 40),
       true
     );
 
     const greenTex = this.makeTexture(
-      64,
       128,
-      this.drawNoisePattern('#6c8a2f', ['#86a83c', '#557022', '#a9b860'], 300, 3, 12),
+      256,
+      this.drawNoisePattern('#6c8a2f', ['#86a83c', '#557022', '#a9b860'], 500, 4, 20),
       true
     );
 
@@ -368,17 +370,16 @@ export class TreeSystem {
 
   private buildBranch(points: THREE.Vector3[], rBottom: number, rTop: number, buttress = 0): THREE.BufferGeometry {
     const curve = new THREE.CatmullRomCurve3(points);
-    const segs = 8, radSegs = 6;
-    const geom = new THREE.TubeGeometry(curve, segs, 1, radSegs, false);
+    const geom = new THREE.TubeGeometry(curve, 14, 1, 8, false);
     const pos = geom.attributes.position;
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
       const center = curve.getPointAt(t);
-      for (let j = 0; j <= radSegs; j++) {
-        const idx = i * (radSegs + 1) + j;
+      for (let j = 0; j <= 8; j++) {
+        const idx = i * 9 + j;
         const radius =
           THREE.MathUtils.lerp(rBottom, rTop, t) *
-          (1 + buttress * Math.max(0, 1 - t * 7) * (1 + 0.8 * Math.cos((j / radSegs) * TWO_PI * 3)));
+          (1 + buttress * Math.max(0, 1 - t * 7) * (1 + 0.8 * Math.cos((j / 8) * TWO_PI * 3)));
         pos.setXYZ(
           idx,
           center.x + (pos.getX(idx) - center.x) * radius,
@@ -399,7 +400,7 @@ export class TreeSystem {
     yaw: number,
     offset: THREE.Vector3
   ): THREE.BufferGeometry {
-    const geom = new THREE.PlaneGeometry(width, length, 1, 2);
+    const geom = new THREE.PlaneGeometry(width, length, 2, 5);
     geom.translate(0, length / 2, 0);
     geom.rotateX(Math.PI / 2);
     const pos = geom.attributes.position;
@@ -438,23 +439,23 @@ export class TreeSystem {
         const pos = center
           .clone()
           .add(new THREE.Vector3(s * Math.cos(theta) * radius, u * radius * 0.5, s * Math.sin(theta) * radius));
-        const size = this.rand(1.7, 2.7);
+        const size = this.rand(1.4, 2.3);
         leafGeoms.push(this.buildLeafCard(size, size, 0.15, this.rand(-0.5, 0.9), this.rand(0, TWO_PI), pos));
       }
     };
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       const angle = i * GOLDEN_ANGLE;
-      const y = height * (0.58 + 0.05 * i);
+      const y = height * (0.58 + 0.04 * i);
       const reach = this.rand(3, 6) * (1 - i * 0.05);
       const start = new THREE.Vector3(0, y, 0);
       const end = new THREE.Vector3(Math.cos(angle) * reach, y + this.rand(1.5, 3), Math.sin(angle) * reach);
       const mid = start.clone().lerp(end, 0.5);
       mid.y += 1;
       woodGeoms.push(this.buildBranch([start, mid, end], height * 0.012, 0.04));
-      addCluster(end, 2.1, 14);
-      addCluster(mid, 1.3, 4);
-      if (i < 4) {
+      addCluster(end, 2.0, 22);
+      addCluster(mid, 1.3, 6);
+      if (i < 5) {
         const v = mid.clone();
         woodGeoms.push(
           this.buildBranch(
@@ -470,7 +471,7 @@ export class TreeSystem {
       }
     }
 
-    addCluster(new THREE.Vector3(0, height + 0.8, 0), 2.4, 18);
+    addCluster(new THREE.Vector3(0, height + 0.8, 0), 2.3, 26);
 
     return [
       [mergeGeometries(woodGeoms)!, mats.bark],
@@ -480,11 +481,11 @@ export class TreeSystem {
 
   private buildBush(mats: ReturnType<TreeSystem['createMaterials']>): GeometryMaterialPair[] {
     const leaves: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 20; i++) {
       const a = i * GOLDEN_ANGLE;
       const r = this.rand(0.15, 1.25);
       const y = this.rand(0.15, 1.25);
-      const size = this.rand(1.5, 2.3);
+      const size = this.rand(1.2, 2.0);
       leaves.push(
         this.buildLeafCard(
           size,
@@ -516,8 +517,8 @@ export class TreeSystem {
     );
 
     const fronds: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 13; i++) {
-      fronds.push(this.buildLeafCard(1.6, this.rand(4, 5), this.rand(0.35, 0.7), 1.1 - (i / 13) * 1.3, i * GOLDEN_ANGLE, top));
+    for (let i = 0; i < 16; i++) {
+      fronds.push(this.buildLeafCard(1.5, this.rand(4, 5), this.rand(0.35, 0.7), 1.1 - (i / 16) * 1.3, i * GOLDEN_ANGLE, top));
     }
     return [
       [trunk, mats.bark],
@@ -527,15 +528,15 @@ export class TreeSystem {
 
   private buildBroadleaf(mats: ReturnType<TreeSystem['createMaterials']>): GeometryMaterialPair[] {
     const leaves: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 11; i++) {
       leaves.push(
         this.buildLeafCard(
-          this.rand(0.85, 1.25),
+          this.rand(0.8, 1.2),
           this.rand(2, 3),
           this.rand(0.3, 0.75),
           this.rand(0.3, 1.3),
           i * GOLDEN_ANGLE,
-          new THREE.Vector3(0, 1 + i * 0.16, 0)
+          new THREE.Vector3(0, 1 + i * 0.14, 0)
         )
       );
     }
@@ -553,15 +554,15 @@ export class TreeSystem {
   private buildBamboo(mats: ReturnType<TreeSystem['createMaterials']>): GeometryMaterialPair[] {
     const culms: THREE.BufferGeometry[] = [];
     const leaves: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 14; i++) {
       const x = this.rand(-1.2, 1.2);
       const z = this.rand(-1.2, 1.2);
       const h = this.rand(6, 10);
       const top = new THREE.Vector3(x * 1.9, h, z * 1.9);
       culms.push(this.buildBranch([new THREE.Vector3(x, -0.6, z), new THREE.Vector3(x * 1.2, h * 0.5, z * 1.2), top], 0.08, 0.035));
-      for (let j = 0; j < 8; j++) {
+      for (let j = 0; j < 12; j++) {
         const pos = new THREE.Vector3(x, 0, z).lerp(top, this.rand(0.45, 1));
-        leaves.push(this.buildLeafCard(0.5, this.rand(0.9, 1.4), 0.4, this.rand(-0.2, 0.5), this.rand(0, TWO_PI), pos));
+        leaves.push(this.buildLeafCard(0.45, this.rand(0.9, 1.4), 0.4, this.rand(-0.2, 0.5), this.rand(0, TWO_PI), pos));
       }
     }
     return [
@@ -572,16 +573,16 @@ export class TreeSystem {
 
   private buildFern(mats: ReturnType<TreeSystem['createMaterials']>): GeometryMaterialPair[] {
     const fronds: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 9; i++) {
-      fronds.push(this.buildLeafCard(0.6, this.rand(1, 1.6), this.rand(0.55, 0.85), this.rand(0.6, 1.1), i * GOLDEN_ANGLE, new THREE.Vector3(0, 0.1, 0)));
+    for (let i = 0; i < 12; i++) {
+      fronds.push(this.buildLeafCard(0.55, this.rand(1, 1.6), this.rand(0.55, 0.85), this.rand(0.6, 1.1), i * GOLDEN_ANGLE, new THREE.Vector3(0, 0.1, 0)));
     }
     return [[mergeGeometries(fronds)!, mats.frond]];
   }
 
   private buildGroundCover(mats: ReturnType<TreeSystem['createMaterials']>): GeometryMaterialPair[] {
     const fronds: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 4; i++) {
-      fronds.push(this.buildLeafCard(0.75, this.rand(0.4, 0.8), 0.5, this.rand(0.8, 1.3), i * GOLDEN_ANGLE, new THREE.Vector3(0, 0, 0)));
+    for (let i = 0; i < 5; i++) {
+      fronds.push(this.buildLeafCard(0.7, this.rand(0.4, 0.8), 0.5, this.rand(0.8, 1.3), i * GOLDEN_ANGLE, new THREE.Vector3(0, 0, 0)));
     }
     return [[mergeGeometries(fronds)!, mats.frond]];
   }
@@ -594,8 +595,7 @@ export class TreeSystem {
     maxScale: number,
     collRadius: number,
     collHeight: number,
-    keepGeom: boolean,
-    maxDist: number
+    keepGeom: boolean
   ): void {
     const placements: [number, number, number, number, number][] = [];
     const maxTries = count * 35;
@@ -682,7 +682,7 @@ export class TreeSystem {
       gl.bindVertexArray(null);
       if (!keepGeom) geom.dispose();
 
-      this.batches.push({ vao, indexCount: indices.length, instanceCount: instCount, mat, maxDist });
+      this.batches.push({ vao, indexCount: indices.length, instanceCount: instCount, mat });
     }
   }
 
@@ -725,7 +725,6 @@ export class TreeSystem {
       if (b.mat.isFoliage) gl.disable(gl.CULL_FACE);
       else gl.enable(gl.CULL_FACE);
       gl.uniform1f(this.prog.u('uFoliage'), b.mat.isFoliage ? 1.0 : 0.0);
-      gl.uniform1f(this.prog.u('uMaxDist'), b.maxDist);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, b.mat.tex);
       gl.bindVertexArray(b.vao);

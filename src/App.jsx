@@ -717,7 +717,7 @@ export default function App() {
         const side = clamp(keySide + joy.x, -1, 1);
         const run = !!keys.ShiftLeft || !!keys.ShiftRight;
         if ((Math.abs(fwd) > 0.02 || Math.abs(side) > 0.02) && !sky.state.paused) {
-          const spd = (run ? 14.5 : st.autoWalk ? 8.0 : 5.0) * (1 + Math.max(0, st.eyeH - 2) * 0.055);
+          const spd = (run ? 14.5 : st.autoWalk ? 12.0 : 5.0) * (1 + Math.max(0, st.eyeH - 2) * 0.055);
           const mx = (-Math.sin(st.yaw) * fwd + Math.cos(st.yaw) * side) * spd * dt;
           const mz = (-Math.cos(st.yaw) * fwd - Math.sin(st.yaw) * side) * spd * dt;
           const nx = clamp(st.posX + mx, -1000, 1000), nz = clamp(st.posZ + mz, -1000, 1000);

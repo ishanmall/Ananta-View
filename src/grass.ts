@@ -1,3 +1,6 @@
+// Shared-context WebGL2 island grass system for App.jsx
+// 6-ring forward-shifted GPU toroidal instancing: full max island range (640m)
+
 export interface GrassOptions {
   isMobile?: boolean;
   landSize?: number;
@@ -19,7 +22,6 @@ interface Ring {
   fadeIn: number;
   fadeOut: number;
   widthMul: number;
-  segs: number;
 }
 
 export const PRESETS: { name: string; base: RGB; mid: RGB; tip: RGB }[] = [
@@ -37,7 +39,7 @@ precision highp sampler2DShadow;
 uniform mat4 uVP, uLVP;
 uniform vec3 uSun, uCam, uCamFwd;
 uniform vec2 uWindDir, uRingCenter;
-uniform float uTime, uWind, uRain, uLandSize, uTileSize, uFadeIn, uFadeOut, uWidthMul, uSegs, uShadowOn;
+uniform float uTime, uWind, uRain, uLandSize, uTileSize, uFadeIn, uFadeOut, uWidthMul, uShadowOn;
 uniform vec4 uStep[16];
 uniform vec3 uBase, uMid, uTip;
 uniform sampler2DShadow uSh;
@@ -48,17 +50,14 @@ float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);
   return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+1.),f.x),f.y);
 }
-float shadow(vec3 w, float dist){
-  if(uShadowOn<0.5 || dist>22.0) return 1.0;
+float shadow(vec3 w){
+  if(uShadowOn<0.5) return 1.0;
   vec3 s=(uLVP*vec4(w,1)).xyz*.5+.5;
   if(any(lessThan(s,vec3(0)))||any(greaterThan(s,vec3(1)))) return 1.0;
-  float r=texture(uSh,vec3(s.xy,s.z-0.0022))*2.0;
-  vec2 o=vec2(1.0/512.0);
-  r+=texture(uSh,vec3(s.xy+vec2(o.x,0.0),s.z-0.0022));
-  r+=texture(uSh,vec3(s.xy-vec2(o.x,0.0),s.z-0.0022));
-  r+=texture(uSh,vec3(s.xy+vec2(0.0,o.y),s.z-0.0022));
-  r+=texture(uSh,vec3(s.xy-vec2(0.0,o.y),s.z-0.0022));
-  return mix(1.0, r/6.0, 1.0-smoothstep(14.0, 21.0, dist));
+  float r=0.0;
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++)
+    r+=texture(uSh,vec3(s.xy+vec2(x,y)/1024.0,s.z-0.0022));
+  return r/9.0;
 }
 float patches(vec2 p){
   return smoothstep(.28,.72,noise(p*.16-uWindDir*uTime*.15)*.65+noise(p*.48)*.35);
@@ -82,7 +81,7 @@ void main(){
     }
     vec2 fwdXZ = uCamFwd.xz;
     float fwdLen = length(fwdXZ);
-    if (dist > 3.0 && fwdLen > 0.25 && dot(toB, fwdXZ / fwdLen) < -dist * 0.30) {
+    if (dist > 3.5 && fwdLen > 0.25 && dot(toB, fwdXZ / fwdLen) < -dist * 0.36) {
       gl_Position = vec4(2.0); return;
     }
     band = (uFadeIn > 0.0 ? smoothstep(uFadeIn * 0.65, uFadeIn, dist) : 1.0)
@@ -110,7 +109,7 @@ void main(){
   }
 
   int id = gl_VertexID;
-  float t = float(id / 2) / uSegs;
+  float t = float(id / 2) / 6.0;
   float side = float(id % 2) * 2.0 - 1.0;
   float r = aI.z, r2 = aI.w;
 
@@ -132,16 +131,14 @@ void main(){
   vec2 bend = lean * (0.12 + 0.36 * r) + W * (drag * 0.65 + flutter);
 
   float crush = 0.0;
-  if (dist < 22.0) {
-    for (int i = 0; i < 16; i++) {
-      float age = uTime - uStep[i].z;
-      if (uStep[i].w <= 0.0 || age < 0.0 || age > 14.0) continue;
-      vec2 q = p - uStep[i].xy;
-      float fall = 1.0 - smoothstep(0.15, 0.72, length(q));
-      float A = fall * uStep[i].w * exp(-0.26 * age) * (1.0 + 0.25 * exp(-2.0 * age) * sin(11.0 * age));
-      bend = mix(bend, normalize(q + 1e-4) * 0.98, clamp(A, 0.0, 1.0));
-      crush = max(crush, A);
-    }
+  for (int i = 0; i < 16; i++) {
+    float age = uTime - uStep[i].z;
+    if (uStep[i].w <= 0.0 || age < 0.0 || age > 14.0) continue;
+    vec2 q = p - uStep[i].xy;
+    float fall = 1.0 - smoothstep(0.15, 0.72, length(q));
+    float A = fall * uStep[i].w * exp(-0.26 * age) * (1.0 + 0.25 * exp(-2.0 * age) * sin(11.0 * age));
+    bend = mix(bend, normalize(q + 1e-4) * 0.98, clamp(A, 0.0, 1.0));
+    crush = max(crush, A);
   }
 
   float k = min(length(bend), 0.98);
@@ -192,7 +189,7 @@ void main(){
   vec3 L = sunEl > -0.02 ? normalize(uSun) : normalize(vec3(-uSun.x, max(-uSun.y, 0.25), -uSun.z));
   vec3 H = normalize(L + V);
 
-  float sh = mix(1.0, shadow(vW, dist), day);
+  float sh = mix(1.0, shadow(vW), day);
   float light = sh * mix(0.45, 1.25, vP);
 
   vec3 alb = mix(uBase, mix(uMid, uTip, vR * vP), smoothstep(0.0, 0.85, vT));
@@ -252,7 +249,6 @@ export class GrassSystem {
   private shadowFB: WebGLFramebuffer;
   private lightVP: Float32Array = new Float32Array(16);
   private shadowOn = 0;
-  private shadowTick = 0;
 
   private steps = new Float32Array(64);
   private stepAt = 0;
@@ -278,18 +274,19 @@ export class GrassSystem {
     this.grassProg = this.makeProg(GV, GF);
     this.depthProg = this.makeProg(GV, DEPTH_FS);
 
-    const total = opts.bladeCount ?? (isMobile ? 95000 : 210000);
-    // [fraction, tileSize, fwdOffset, fadeIn, fadeOut, widthMul, segments]
-    const specs: [number, number, number, number, number, number, number][] = [
-      [0.24, isMobile ? 14 : 16, 4.5, 0.0, isMobile ? 10.5 : 12.0, 1.05, 5],
-      [0.22, isMobile ? 30 : 34, 12.0, isMobile ? 8.5 : 9.5, isMobile ? 25.0 : 28.0, 1.4, 4],
-      [0.18, isMobile ? 64 : 74, 28.0, isMobile ? 20.0 : 22.0, isMobile ? 56.0 : 64.0, 1.95, 3],
-      [0.14, isMobile ? 140 : 164, 65.0, isMobile ? 46.0 : 52.0, isMobile ? 128.0 : 148.0, 2.7, 2],
-      [0.12, isMobile ? 300 : 360, 145.0, isMobile ? 108.0 : 124.0, isMobile ? 280.0 : 330.0, 3.6, 2],
-      [0.10, isMobile ? 620 : 720, 300.0, isMobile ? 240.0 : 280.0, isMobile ? 580.0 : 660.0, 4.9, 2],
+    // 6 forward-shifted rings reaching full island radius (640m) with identical close-up density
+    const total = opts.bladeCount ?? (isMobile ? 165000 : 375000);
+    // [fraction, tileSize, fwdOffset, fadeIn, fadeOut, widthMul]
+    const specs: [number, number, number, number, number, number][] = [
+      [0.21, isMobile ? 14 : 16, 4.5, 0.0, isMobile ? 10.5 : 12.0, 1.0],
+      [0.21, isMobile ? 30 : 34, 12.0, isMobile ? 8.5 : 9.5, isMobile ? 25.0 : 28.0, 1.35],
+      [0.17, isMobile ? 64 : 74, 28.0, isMobile ? 20.0 : 22.0, isMobile ? 56.0 : 64.0, 1.85],
+      [0.15, isMobile ? 140 : 164, 65.0, isMobile ? 46.0 : 52.0, isMobile ? 128.0 : 148.0, 2.55],
+      [0.13, isMobile ? 300 : 360, 145.0, isMobile ? 108.0 : 124.0, isMobile ? 280.0 : 330.0, 3.4],
+      [0.13, isMobile ? 620 : 720, 300.0, isMobile ? 240.0 : 280.0, isMobile ? 580.0 : 660.0, 4.6],
     ];
 
-    this.rings = specs.map(([frac, tile, fwdOffset, fadeIn, fadeOut, widthMul, segs], idx) => {
+    this.rings = specs.map(([frac, tile, fwdOffset, fadeIn, fadeOut, widthMul], idx) => {
       const count = Math.max(1000, Math.floor(total * frac));
       return {
         vao: this.makeRingVAO(count, tile, 1337 + idx * 4999),
@@ -299,11 +296,10 @@ export class GrassSystem {
         fadeIn,
         fadeOut,
         widthMul,
-        segs,
       };
     });
 
-    this.smSize = isMobile ? 384 : 512;
+    this.smSize = isMobile ? 512 : 1024;
     this.shadowTex = gl.createTexture()!;
     this.shadowFB = gl.createFramebuffer()!;
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
@@ -507,7 +503,6 @@ export class GrassSystem {
       return;
     }
     this.shadowOn = 1;
-    if ((this.shadowTick++ & 1) === 1) return;
     this.lightVP = this.buildLightMatrix(sun, cam.pos);
 
     const gl = this.gl;
@@ -524,15 +519,16 @@ export class GrassSystem {
     const fl = Math.hypot(fx, fz) || 1;
     const dx = fx / fl, dz = fz / fl;
 
-    const r = this.rings[0];
-    gl.uniform2f(this.depthProg.u("uRingCenter"), cam.pos[0] + dx * r.fwdOffset, cam.pos[2] + dz * r.fwdOffset);
-    gl.uniform1f(this.depthProg.u("uTileSize"), r.tile);
-    gl.uniform1f(this.depthProg.u("uFadeIn"), -1.0);
-    gl.uniform1f(this.depthProg.u("uFadeOut"), r.fadeOut);
-    gl.uniform1f(this.depthProg.u("uWidthMul"), r.widthMul);
-    gl.uniform1f(this.depthProg.u("uSegs"), 2.0);
-    gl.bindVertexArray(r.vao);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 5, r.count);
+    for (let i = 0; i < 2; i++) {
+      const r = this.rings[i];
+      gl.uniform2f(this.depthProg.u("uRingCenter"), cam.pos[0] + dx * r.fwdOffset, cam.pos[2] + dz * r.fwdOffset);
+      gl.uniform1f(this.depthProg.u("uTileSize"), r.tile);
+      gl.uniform1f(this.depthProg.u("uFadeIn"), -1.0);
+      gl.uniform1f(this.depthProg.u("uFadeOut"), r.fadeOut);
+      gl.uniform1f(this.depthProg.u("uWidthMul"), r.widthMul);
+      gl.bindVertexArray(r.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 13, r.count);
+    }
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -559,9 +555,8 @@ export class GrassSystem {
       gl.uniform1f(this.grassProg.u("uFadeIn"), r.fadeIn);
       gl.uniform1f(this.grassProg.u("uFadeOut"), r.fadeOut);
       gl.uniform1f(this.grassProg.u("uWidthMul"), r.widthMul);
-      gl.uniform1f(this.grassProg.u("uSegs"), r.segs);
       gl.bindVertexArray(r.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, r.segs * 2 + 1, r.count);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 13, r.count);
     }
 
     gl.bindVertexArray(null);
