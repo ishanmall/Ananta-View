@@ -16,13 +16,13 @@ interface GPU { vao: WebGLVertexArrayObject; bufs: WebGLBuffer[]; pBuf: WebGLBuf
 interface Batch { kind: RockKind; spec: Spec; gpu: GPU; instances: RockInstance[]; }
 
 const SPECS: Record<RockKind, Spec> = {
-  boulder:       { id: 0, dark: [0.11, 0.105, 0.098], light: [0.34, 0.32, 0.29], vein: [0.58, 0.55, 0.50], moss: [0.065, 0.145, 0.035], rough: 0.86, strata: 1.8, mossB: 0.45, bump: 0.62, texSc: 0.52 },
-  basalt:        { id: 1, dark: [0.038, 0.041, 0.046], light: [0.135, 0.142, 0.152], vein: [0.24, 0.24, 0.25], moss: [0.055, 0.125, 0.032], rough: 0.78, strata: 1.1, mossB: 0.26, bump: 0.72, texSc: 0.46 },
-  coastal:       { id: 2, dark: [0.14, 0.13, 0.11], light: [0.42, 0.38, 0.31], vein: [0.64, 0.59, 0.49], moss: [0.07, 0.14, 0.05], rough: 0.82, strata: 4.4, mossB: 0.3, bump: 0.68, texSc: 0.48 },
-  riverStone:    { id: 3, dark: [0.095, 0.10, 0.105], light: [0.29, 0.30, 0.28], vein: [0.55, 0.54, 0.51], moss: [0.06, 0.14, 0.04], rough: 0.62, strata: 1.4, mossB: 0.16, bump: 0.24, texSc: 0.78 },
-  pebbleCluster: { id: 4, dark: [0.15, 0.135, 0.115], light: [0.46, 0.41, 0.33], vein: [0.68, 0.64, 0.56], moss: [0.07, 0.13, 0.04], rough: 0.68, strata: 2.2, mossB: 0.06, bump: 0.32, texSc: 1.65 },
-  cliffOutcrop:  { id: 5, dark: [0.085, 0.080, 0.074], light: [0.28, 0.255, 0.22], vein: [0.44, 0.40, 0.34], moss: [0.06, 0.15, 0.034], rough: 0.90, strata: 5.2, mossB: 0.62, bump: 0.76, texSc: 0.34 },
-  mossRock:      { id: 6, dark: [0.08, 0.088, 0.075], light: [0.25, 0.26, 0.225], vein: [0.42, 0.42, 0.36], moss: [0.072, 0.185, 0.036], rough: 0.88, strata: 2.1, mossB: 0.98, bump: 0.56, texSc: 0.58 }
+  boulder:       { id: 0, dark: [0.105, 0.100, 0.092], light: [0.32, 0.30, 0.27], vein: [0.54, 0.51, 0.46], moss: [0.068, 0.142, 0.036], rough: 0.92, strata: 2.0, mossB: 0.48, bump: 0.78, texSc: 0.48 },
+  basalt:        { id: 1, dark: [0.042, 0.045, 0.050], light: [0.145, 0.152, 0.162], vein: [0.26, 0.26, 0.27], moss: [0.058, 0.125, 0.034], rough: 0.86, strata: 1.3, mossB: 0.28, bump: 0.85, texSc: 0.44 },
+  coastal:       { id: 2, dark: [0.135, 0.122, 0.102], light: [0.40, 0.36, 0.29], vein: [0.62, 0.57, 0.47], moss: [0.072, 0.138, 0.048], rough: 0.88, strata: 4.8, mossB: 0.32, bump: 0.82, texSc: 0.45 },
+  riverStone:    { id: 3, dark: [0.098, 0.102, 0.105], light: [0.28, 0.29, 0.27], vein: [0.52, 0.51, 0.48], moss: [0.062, 0.135, 0.040], rough: 0.74, strata: 1.6, mossB: 0.18, bump: 0.38, texSc: 0.72 },
+  pebbleCluster: { id: 4, dark: [0.145, 0.132, 0.112], light: [0.44, 0.39, 0.32], vein: [0.64, 0.60, 0.52], moss: [0.070, 0.130, 0.040], rough: 0.76, strata: 2.2, mossB: 0.08, bump: 0.42, texSc: 1.55 },
+  cliffOutcrop:  { id: 5, dark: [0.088, 0.082, 0.076], light: [0.27, 0.245, 0.21], vein: [0.44, 0.40, 0.34], moss: [0.062, 0.148, 0.035], rough: 0.94, strata: 5.5, mossB: 0.62, bump: 0.90, texSc: 0.32 },
+  mossRock:      { id: 6, dark: [0.082, 0.088, 0.076], light: [0.25, 0.26, 0.22], vein: [0.42, 0.42, 0.36], moss: [0.075, 0.178, 0.038], rough: 0.92, strata: 2.2, mossB: 0.98, bump: 0.72, texSc: 0.54 }
 };
 
 const rng = (seed: number) => {
@@ -74,25 +74,34 @@ function ico(sub: number): { verts: Vec3[]; tris: [number, number, number][] } {
 
 const makePlanes = (n: number, seed: number) => {
   const r = rng(seed), out: [number, number, number, number][] = [];
-  for (let i = 0; i < n; i++) { const a = r() * 6.2831853, z = r() * 2 - 1, s = Math.sqrt(Math.max(0, 1 - z * z)); out.push([s * Math.cos(a), z, s * Math.sin(a), lerp(0.68, 1.04, r())]); }
+  for (let i = 0; i < n; i++) { const a = r() * 6.2831853, z = r() * 2 - 1, s = Math.sqrt(Math.max(0, 1 - z * z)); out.push([s * Math.cos(a), z, s * Math.sin(a), lerp(0.64, 1.02, r())]); }
   return out;
 };
 
 const clipP = (nx: number, ny: number, nz: number, pl: [number, number, number, number][]) => {
-  let m = 1.28;
-  for (let i = 0; i < pl.length; i++) { const p = pl[i], d = nx * p[0] + ny * p[1] + nz * p[2]; if (d > 0.14) m = Math.min(m, p[3] / d); }
+  let m = 1.24;
+  for (let i = 0; i < pl.length; i++) { const p = pl[i], d = nx * p[0] + ny * p[1] + nz * p[2]; if (d > 0.12) m = Math.min(m, p[3] / d); }
   return m;
 };
 
+// Chiselled ridges and hairline cracks cut into the mesh itself
+function chisel(x: number, y: number, z: number, amt: number) {
+  const f = ridge3(x * 2.3, y * 2.3, z * 2.3, 4);
+  const crack = Math.max(0, 1 - Math.abs(n3(x * 3 + 9, y * 3, z * 3) - 0.5) * 14);
+  return 1 + amt * ((f - 0.45) * 0.3 - crack * 0.035);
+}
+
 class RockBuilder {
   p: number[] = []; e: number[] = []; i: number[] = [];
-  add(sub: number, off: Vec3, sc: Vec3, fn: (x: number, y: number, z: number) => [number, number, number, number]) {
+  add(sub: number, off: Vec3, sc: Vec3, fn: (x: number, y: number, z: number) => [number, number, number, number], amt = 1) {
     const { verts, tris } = ico(sub), base = this.p.length / 3;
     for (const [nx, ny, nz] of verts) {
-      const [r, ao, st, sh] = fn(nx, ny, nz), px = off[0] + nx * r * sc[0], py = off[1] + ny * r * sc[1], pz = off[2] + nz * r * sc[2];
-      const groundAO = clamp(0.42 + 0.58 * clamp((py + 0.25) / Math.max(sc[1] * 1.1, 0.4), 0, 1), 0.35, 1);
+      const [r0, ao, st, wear] = fn(nx, ny, nz);
+      const r = r0 * chisel(nx + off[0], ny + off[1], nz + off[2], amt);
+      const px = off[0] + nx * r * sc[0], py = off[1] + ny * r * sc[1], pz = off[2] + nz * r * sc[2];
+      const groundAO = clamp(0.36 + 0.64 * clamp((py + 0.25) / Math.max(sc[1] * 1.15, 0.4), 0, 1), 0.30, 1);
       this.p.push(px, py, pz);
-      this.e.push(clamp((py + 0.3) / Math.max(sc[1] * 1.8, 0.5), 0, 1.5), ao * groundAO, st, sh);
+      this.e.push(clamp((py + 0.3) / Math.max(sc[1] * 1.8, 0.5), 0, 1.5), ao * groundAO, st, clamp(wear, 0, 1));
     }
     for (const [a, b, c] of tris) this.i.push(base + a, base + b, base + c);
   }
@@ -113,17 +122,17 @@ class RockBuilder {
 }
 
 function buildProto(kind: RockKind, mob: boolean): RawMesh {
-  const b = new RockBuilder(), hi = mob ? 2 : 3, lo = mob ? 1 : 2;
+  const b = new RockBuilder(), hi = mob ? 4 : 5, lo = mob ? 2 : 3;
   if (kind === "boulder") {
-    const p1 = makePlanes(12, 1201), p2 = makePlanes(8, 1297);
-    b.add(hi, [0, 0.28, 0], [1.24, 0.84, 1.05], (x, y, z) => {
-      const pr = clipP(x, y, z, p1), br = fbm3(x * 2 + 2.1, y * 2 - 1.3, z * 2 + 4.2, 4), cr = ridge3(x * 3.8 - 1.4, y * 3.8 + 2.8, z * 3.8 - 0.7, 3);
-      const r = lerp(pr, 0.78 + 0.34 * br + 0.16 * cr, 0.45) * (y < -0.3 ? lerp(1, 0.58, (-y - 0.3) / 0.7) : 1);
-      return [r, clamp(0.42 + 0.58 * clamp((r - 0.58) / 0.55, 0, 1), 0.3, 1), y + br * 0.4, cr];
+    const p1 = makePlanes(14, 1201), p2 = makePlanes(10, 1297);
+    b.add(hi, [0, 0.28, 0], [1.26, 0.84, 1.06], (x, y, z) => {
+      const pr = clipP(x, y, z, p1), br = fbm3(x * 2.2 + 2.1, y * 2.2 - 1.3, z * 2.2 + 4.2, 4), cr = ridge3(x * 3.8 - 1.4, y * 3.8 + 2.8, z * 3.8 - 0.7, 3);
+      const r = lerp(pr, 0.76 + 0.32 * br + 0.18 * cr, 0.36) * (y < -0.3 ? lerp(1, 0.56, (-y - 0.3) / 0.7) : 1);
+      return [r, clamp(0.38 + 0.62 * clamp((r - 0.56) / 0.55, 0, 1), 0.28, 1), y + br * 0.4, cr * clamp((r - 0.75) * 2.2, 0, 1)];
     });
     b.add(lo, [0.76, 0.1, 0.42], [0.64, 0.48, 0.58], (x, y, z) => {
-      const r = lerp(clipP(x, y, z, p2), 0.8 + 0.3 * fbm3(x * 2.5, y * 2.5, z * 2.5, 3), 0.45);
-      return [r, clamp(0.45 + 0.55 * (y * 0.5 + 0.5), 0.32, 1), y, 0.5];
+      const r = lerp(clipP(x, y, z, p2), 0.8 + 0.3 * fbm3(x * 2.5, y * 2.5, z * 2.5, 3), 0.38);
+      return [r, clamp(0.42 + 0.58 * (y * 0.5 + 0.5), 0.30, 1), y, 0.45];
     });
     return b.out();
   }
@@ -136,35 +145,37 @@ function buildProto(kind: RockKind, mob: boolean): RawMesh {
       [[-0.45, 0.14, -0.56], [0.58, 0.46, 0.54], 2243]
     ];
     for (let i = 0; i < spurs.length; i++) {
-      const [off, sc, sd] = spurs[i], pl = makePlanes(11, sd);
+      const [off, sc, sd] = spurs[i], pl = makePlanes(12, sd);
       b.add(i < 2 ? hi : lo, off, sc, (x, y, z) => {
         const pr = clipP(x, y, z, pl), cr = ridge3(x * 3.4 + sd * 0.01, y * 2.1, z * 3.4 - sd * 0.01, 4);
         const step = Math.sin(y * 8.5 + cr * 2.2) * 0.055, taper = lerp(1.12, 0.74, clamp(y * 0.5 + 0.5, 0, 1));
-        const r = clamp(lerp(pr, 0.76 + 0.38 * cr, 0.42) * taper + step, 0.46, 1.32);
-        return [r, clamp(0.36 + 0.64 * clamp((r - 0.52) / 0.6, 0, 1), 0.26, 1), y * 1.4 + cr * 0.3, cr];
+        const r = clamp(lerp(pr, 0.76 + 0.38 * cr, 0.36) * taper + step, 0.46, 1.32);
+        return [r, clamp(0.34 + 0.66 * clamp((r - 0.52) / 0.6, 0, 1), 0.24, 1), y * 1.4 + cr * 0.3, cr];
       });
     }
     return b.out();
   }
   if (kind === "coastal") {
-    const p1 = makePlanes(11, 2311), p2 = makePlanes(9, 2389);
+    const p1 = makePlanes(13, 2311), p2 = makePlanes(10, 2389);
     b.add(hi, [0, 0.24, 0], [1.48, 0.76, 1.18], (x, y, z) => {
       const pr = clipP(x, y, z, p1), pit = fbm3(x * 4.5 + 5.2, y * 4.5, z * 4.5 - 2.1, 3);
       const strata = Math.sin(y * 11 + pit * 3.5) * 0.075, cut = y < 0.05 && y > -0.45 ? -0.14 * Math.sin(((y + 0.45) / 0.5) * Math.PI) : 0;
-      const r = clamp(lerp(pr, 0.82 + 0.28 * pit, 0.44) + strata + cut, 0.5, 1.36);
-      return [r, clamp(0.36 + 0.64 * clamp((r - 0.56) / 0.55, 0, 1), 0.25, 1), y * 1.5 + pit * 0.4, 0.65];
+      const r = clamp(lerp(pr, 0.82 + 0.28 * pit, 0.38) + strata + cut, 0.5, 1.36);
+      return [r, clamp(0.34 + 0.66 * clamp((r - 0.56) / 0.55, 0, 1), 0.24, 1), y * 1.5 + pit * 0.4, clamp(pit * 1.2, 0, 1)];
     });
     b.add(lo, [-0.92, 0.08, 0.35], [0.76, 0.44, 0.68], (x, y, z) => {
-      const r = lerp(clipP(x, y, z, p2), 0.82 + 0.25 * fbm3(x * 3, y * 3, z * 3, 3), 0.45);
-      return [r, clamp(0.4 + 0.6 * (y * 0.5 + 0.5), 0.28, 1), y * 1.4, 0.55];
+      const r = lerp(clipP(x, y, z, p2), 0.82 + 0.25 * fbm3(x * 3, y * 3, z * 3, 3), 0.40);
+      return [r, clamp(0.38 + 0.62 * (y * 0.5 + 0.5), 0.26, 1), y * 1.4, 0.55];
     });
     return b.out();
   }
   if (kind === "riverStone") {
+    const p = makePlanes(9, 3307);
     b.add(hi, [0, 0.2, 0], [1.24, 0.52, 0.92], (x, y, z) => {
-      const sm = fbm3(x * 1.35 + 3.1, y * 1.35 + 0.8, z * 1.35 - 2.4, 3);
-      return [0.88 + 0.22 * sm, clamp(0.56 + 0.44 * (y * 0.5 + 0.5), 0.42, 1), y * 0.8 + sm * 0.2, 0.12];
-    });
+      const sm = fbm3(x * 1.5 + 3.1, y * 1.5 + 0.8, z * 1.5 - 2.4, 3);
+      const r = lerp(clipP(x, y, z, p), 0.86 + 0.22 * sm, 0.68);
+      return [r, clamp(0.52 + 0.48 * (y * 0.5 + 0.5), 0.38, 1), y * 0.8 + sm * 0.2, sm * 0.5];
+    }, 0.15);
     return b.out();
   }
   if (kind === "pebbleCluster") {
@@ -172,37 +183,39 @@ function buildProto(kind: RockKind, mob: boolean): RawMesh {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.2831853 + r() * 0.6, d = i === 0 ? 0.06 : lerp(0.28, 1.15, Math.pow(r(), 0.72));
       const sx = lerp(0.14, 0.33, r()), sy = sx * lerp(0.42, 0.66, r()), sz = sx * lerp(0.72, 1.15, r()), sd = r() * 19;
+      const tint = r(); // picks this pebble's colour in the shader
       b.add(lo, [Math.cos(a) * d, sy * 0.42, Math.sin(a) * d], [sx, sy, sz], (x, y, z) => {
         const v = fbm3(x * 2.1 + sd, y * 2.1, z * 2.1 - sd, 2);
-        return [0.84 + 0.26 * v, clamp(0.52 + 0.48 * (y * 0.5 + 0.5), 0.38, 1), v, 0.2];
-      });
+        return [0.84 + 0.26 * v, clamp(0.48 + 0.52 * (y * 0.5 + 0.5), 0.36, 1), v, tint];
+      }, 0.15);
     }
     return b.out();
   }
   if (kind === "cliffOutcrop") {
-    const p1 = makePlanes(14, 5519), p2 = makePlanes(10, 6617);
+    const p1 = makePlanes(16, 5519), p2 = makePlanes(11, 6617);
     b.add(hi, [0, 0.9, 0], [1.75, 1.62, 1.26], (x, y, z) => {
       const pr = clipP(x, y, z, p1), rg = ridge3(x * 2.8 + 1.2, y * 2.2 - 3.1, z * 2.8 + 0.9, 4);
-      const r = clamp(lerp(pr, 0.76 + 0.42 * rg, 0.46) + Math.sin(y * 12 + rg * 2.6) * 0.065, 0.48, 1.44);
-      return [r, clamp(0.32 + 0.68 * clamp((r - 0.55) / 0.65, 0, 1), 0.24, 1), y * 1.8 + rg * 0.35, rg];
+      const r = clamp(lerp(pr, 0.74 + 0.42 * rg, 0.38) + Math.sin(y * 12 + rg * 2.6) * 0.065, 0.48, 1.44);
+      return [r, clamp(0.30 + 0.70 * clamp((r - 0.55) / 0.65, 0, 1), 0.22, 1), y * 1.8 + rg * 0.35, rg];
     });
     b.add(lo, [1.22, 0.44, 0.34], [1.14, 0.92, 0.96], (x, y, z) => {
       const rg = ridge3(x * 3.1 - 2.2, y * 2.6, z * 3.1 + 4.1, 3);
-      return [clamp(lerp(clipP(x, y, z, p2), 0.8 + 0.34 * rg, 0.48), 0.52, 1.34), clamp(0.36 + 0.64 * (y * 0.5 + 0.5), 0.26, 1), y * 1.5, rg];
+      return [clamp(lerp(clipP(x, y, z, p2), 0.8 + 0.34 * rg, 0.40), 0.52, 1.34), clamp(0.34 + 0.66 * (y * 0.5 + 0.5), 0.24, 1), y * 1.5, rg];
     });
     return b.out();
   }
-  const p = makePlanes(10, 7723);
+  const p = makePlanes(12, 7723);
   b.add(hi, [0, 0.26, 0], [1.3, 0.76, 1.12], (x, y, z) => {
     const sf = fbm3(x * 2.3 - 3.4, y * 2.3 + 1.9, z * 2.3 + 2.7, 4);
-    const r = lerp(clipP(x, y, z, p), 0.82 + 0.3 * sf, 0.55) * (y < -0.3 ? lerp(1, 0.62, (-y - 0.3) / 0.7) : 1);
-    return [r, clamp(0.38 + 0.62 * clamp((r - 0.6) / 0.5, 0, 1), 0.28, 1), y + sf * 0.4, 0.38];
+    const r = lerp(clipP(x, y, z, p), 0.82 + 0.3 * sf, 0.46) * (y < -0.3 ? lerp(1, 0.62, (-y - 0.3) / 0.7) : 1);
+    return [r, clamp(0.36 + 0.64 * clamp((r - 0.6) / 0.5, 0, 1), 0.26, 1), y + sf * 0.4, 0.42];
   });
   return b.out();
 }
 
+// Natural sedimentary + fractured mineral rock textures (no fake Voronoi spiderweb outlines)
 function makeRockTextures(gl: WebGL2RenderingContext, mob: boolean, extA: EXT_texture_filter_anisotropic | null, maxA: number) {
-  const S = mob ? 256 : 512, mask = S - 1, H = new Float32Array(S * S), C = new Float32Array(S * S);
+  const S = mob ? 256 : 512, mask = S - 1, H = new Float32Array(S * S), CAV = new Float32Array(S * S);
   const tbl = new Float32Array(64 * 64), r = rng(7331);
   for (let i = 0; i < tbl.length; i++) tbl[i] = r();
   const tNoise = (u: number, v: number, freq: number) => {
@@ -211,34 +224,40 @@ function makeRockTextures(gl: WebGL2RenderingContext, mob: boolean, extA: EXT_te
     const at = (a: number, b: number) => tbl[((b & fm) & 63) * 64 + ((a & fm) & 63)];
     return lerp(lerp(at(ix, iy), at(ix + 1, iy), sx), lerp(at(ix, iy + 1), at(ix + 1, iy + 1), sx), sy);
   };
-  const vG = 8, vx = new Float32Array(vG * vG), vy = new Float32Array(vG * vG);
-  for (let i = 0; i < vG * vG; i++) { vx[i] = r(); vy[i] = r(); }
 
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
-      const n = 0.48 * tNoise(u, v, 4) + 0.27 * tNoise(u, v, 8) + 0.15 * tNoise(u, v, 16) + 0.1 * tNoise(u, v, 32);
-      const px = u * vG + (n - 0.5) * 0.85, py = v * vG + (tNoise(u + 0.37, v + 0.61, 8) - 0.5) * 0.85;
-      const cx = Math.floor(px), cy = Math.floor(py);
-      let d1 = 9, d2 = 9;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const gx = (cx + i) & 7, gy = (cy + j) & 7, idx = gy * vG + gx;
-        const d = Math.hypot(cx + i + vx[idx] - px, cy + j + vy[idx] - py);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
-      const edge = clamp((d2 - d1) * 5.2, 0, 1);
-      const crack = 1 - edge * edge * (3 - 2 * edge);
-      const strata = 0.5 + 0.5 * Math.sin((v * 5 + n * 1.4) * 6.2831853);
-      const micro = tNoise(u + 0.19, v + 0.43, 64);
+      // Domain-warped geological fBM
+      const wx = tNoise(u + 0.13, v + 0.27, 4) - 0.5;
+      const wy = tNoise(u + 0.61, v + 0.41, 4) - 0.5;
+      const wu = u + wx * 0.14, wv = v + wy * 0.14;
+
+      const f1 = tNoise(wu, wv, 4);
+      const f2 = tNoise(wu, wv, 8);
+      const f3 = tNoise(wu, wv, 16);
+      const f4 = tNoise(u + 0.19, v + 0.43, 32);
+      const grain = tNoise(u + 0.71, v + 0.17, 64);
+
+      // Sharp ridged fracture lines (natural hairlines, not uniform polygons)
+      const r1 = 1 - Math.abs(tNoise(wu + 0.3, wv - 0.2, 8) * 2 - 1);
+      const r2 = 1 - Math.abs(tNoise(wu - 0.5, wv + 0.4, 16) * 2 - 1);
+      const hairline = Math.pow(r1, 6.0) * 0.65 + Math.pow(r2, 5.0) * 0.35;
+
+      // Sedimentary strata + micro-pitting
+      const strata = 0.5 + 0.5 * Math.sin((v * 4.0 + f1 * 1.6 + f2 * 0.6) * 6.2831853);
+      const pit = f4 < 0.26 ? (0.26 - f4) * 1.8 : 0;
+
       const id = y * S + x;
-      C[id] = crack;
-      H[id] = clamp(n * 0.52 + strata * 0.16 + micro * 0.16 + (1 - crack) * 0.22 - crack * 0.26, 0, 1);
+      const hVal = clamp(f1 * 0.38 + f2 * 0.24 + f3 * 0.16 + strata * 0.12 + grain * 0.10 - hairline * 0.32 - pit * 0.24, 0, 1);
+      H[id] = hVal;
+      CAV[id] = clamp(1 - hairline * 0.75 - pit * 0.65, 0.18, 1);
     }
   }
 
   const albBytes = new Uint8Array(S * S * 4), nrmBytes = new Uint8Array(S * S * 4);
-  const str = mob ? 3.2 : 4.6;
+  const str = mob ? 3.8 : 5.4;
   for (let y = 0; y < S; y++) {
     const ym = ((y - 1) & mask) * S, yc = y * S, yp = ((y + 1) & mask) * S;
     for (let x = 0; x < S; x++) {
@@ -249,13 +268,14 @@ function makeRockTextures(gl: WebGL2RenderingContext, mob: boolean, extA: EXT_te
       nrmBytes[o + 2] = Math.round((inv * 0.5 + 0.5) * 255);
       nrmBytes[o + 3] = Math.round(H[id] * 255);
 
-      const spk = h3(x * 0.73, y * 0.73, 1.3), crack = C[id];
-      const base = clamp(0.46 + (H[id] - 0.5) * 0.58 + (spk - 0.5) * 0.18 - crack * 0.32, 0.08, 0.96);
-      const warm = (spk - 0.5) * 0.06;
+      const spk = h3(x * 0.73, y * 0.73, 1.3);
+      const cav = CAV[id];
+      const base = clamp(0.45 + (H[id] - 0.5) * 0.62 + (spk - 0.5) * 0.22, 0.08, 0.96);
+      const warm = (spk - 0.5) * 0.08;
       albBytes[o] = Math.round(clamp(base + warm, 0, 1) * 255);
       albBytes[o + 1] = Math.round(clamp(base, 0, 1) * 255);
       albBytes[o + 2] = Math.round(clamp(base - warm, 0, 1) * 255);
-      albBytes[o + 3] = Math.round(clamp(1 - crack * 0.85, 0.1, 1) * 255);
+      albBytes[o + 3] = Math.round(cav * 255);
     }
   }
 
@@ -288,42 +308,32 @@ void main(){
   vN=normalize(vec3(pn.x*cy-pn.z*sy,pn.y,pn.x*sy+pn.z*cy));
   vEx=aEx;vSt=aSt;gl_Position=uVP*vec4(vW,1.);}`;
 
-const makeRockFS = (pomSteps: number, shSteps: number) => `#version 300 es
+// Extra surface detail: mineral speckle, cracks, rust, pale patches, pebble colours and fine relief
+const ROCK_DETAIL_GLSL = `
+float rkH(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float rkN(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(rkH(i),rkH(i+vec3(1,0,0)),f.x),mix(rkH(i+vec3(0,1,0)),rkH(i+vec3(1,1,0)),f.x),f.y),mix(mix(rkH(i+vec3(0,0,1)),rkH(i+vec3(1,0,1)),f.x),mix(rkH(i+vec3(0,1,1)),rkH(i+1.),f.x),f.y),f.z);}
+float rkF(vec3 p){return .5*rkN(p)+.25*rkN(p*2.03)+.125*rkN(p*4.1)+.0625*rkN(p*8.3);}
+void rockDetail(vec3 W,float hue,float tint,float fade,inout vec3 a,inout vec3 N){
+  vec3 p=W*1.6;
+  float big=rkF(p*1.7),fine=rkF(p*9.),crack=1.-smoothstep(0.,.035,abs(rkF(p*2.6+big)-.47));
+  bool pebble=uTexSc>1.;
+  if(pebble){vec3 c[6]=vec3[](vec3(.2,.045,.025),vec3(.4,.12,.02),vec3(.05,.06,.065),vec3(.28,.22,.13),vec3(.6,.33,.03),vec3(.09,.035,.03));a=c[min(int(tint*6.),5)]*(.7+.6*big);}
+  else{float m=smoothstep(.36,.56,rkF(p*1.3+7.))*smoothstep(.55,.95,hue);
+    a=mix(a,mix(vec3(.12,.028,.008),vec3(.55,.22,.045),smoothstep(.3,.7,fine)),m);
+    a=mix(a,vec3(.3,.28,.25),smoothstep(.55,.68,rkF(p*2.2-3.))*(1.-m)*.45);}
+  a*=(1.+(rkN(p*38.)-.5)*.7*fade)*(1.-crack*.5);
+  float h=(big*.06+fine*.02*fade-crack*.015)*(pebble?.15:1.);
+  vec3 dx=dFdx(W),dy=dFdy(W),r1=cross(dy,N),r2=cross(N,dx);float d=dot(dx,r1);
+  N=normalize(abs(d)*N-sign(d)*(dFdx(h)*r1+dFdy(h)*r2));
+}`;
+
+const ROCK_FS = `#version 300 es
 ${SKY_COMMON_GLSL}
 uniform sampler2D uAlbTex,uNrmTex;
 uniform vec3 uDark,uLight,uVein,uMoss;
 uniform float uRough,uStrata,uMossB,uBump,uTexSc,uWaterLevel;
 in vec3 vW,vN;in vec4 vEx,vSt;out vec4 fragColor;
-
-vec2 domUV(vec3 p,vec3 abN){return abN.y>=abN.x&&abN.y>=abN.z?p.xz:abN.x>=abN.z?p.zy:p.xy;}
-
-vec3 traceRockRelief(vec3 p,vec3 bN,vec3 abN,vec3 V,float dist){
-  if(dist>32.)return p;
-  float fade=1.-smoothstep(14.,32.,dist),nv=max(dot(bN,V),0.24);
-  vec3 stepP=(V-bN*dot(V,bN))*(0.052*uBump*fade/(nv*${pomSteps}.0));
-  float layerH=1.,curH=textureLod(uNrmTex,domUV(p,abN),0.).a,prevH=curH;
-  vec3 curP=p,prevP=p;
-  for(int i=0;i<${pomSteps};i++){
-    if(curH>=layerH)break;
-    prevP=curP;prevH=curH;curP-=stepP;layerH-=1./${pomSteps}.0;
-    curH=textureLod(uNrmTex,domUV(curP,abN),0.).a;
-  }
-  float aD=curH-layerH,bD=prevH-(layerH+1./${pomSteps}.0);
-  return mix(curP,prevP,clamp(aD/max(aD-bD,1e-4),0.,1.));
-}
-
-float traceRockSelfShadow(vec3 p,vec3 bN,vec3 abN,vec3 L,float h0,float dist){
-  if(dist>36.||dot(bN,L)<=0.04)return 1.;
-  float fade=1.-smoothstep(16.,36.,dist),nl=max(dot(bN,L),0.2);
-  vec3 stepP=(L-bN*dot(L,bN))*(0.062*uBump/nl);
-  float sh=1.,hRay=h0+0.04;
-  for(int i=1;i<=${shSteps};i++){
-    float fi=float(i)/${shSteps}.0;
-    float diff=textureLod(uNrmTex,domUV(p+stepP*fi,abN),0.).a-(hRay+fi*0.42);
-    if(diff>0.)sh=min(sh,1.-clamp(diff*3.0,0.,0.78));
-  }
-  return mix(1.,sh,fade);
-}
+${ROCK_DETAIL_GLSL}
 
 float oren(vec3 n,vec3 l,vec3 v,float sig){
   float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.04),s2=sig*sig,A=1.-0.5*s2/(s2+0.33),B=0.45*s2/(s2+0.09);
@@ -331,50 +341,81 @@ float oren(vec3 n,vec3 l,vec3 v,float sig){
   return nl*(A+B*max(0.,cp)*sqrt(max(1.-min(nl,nv)*min(nl,nv),0.))*sqrt(max(1.-max(nl,nv)*max(nl,nv),0.))/max(max(nl,nv),0.04));
 }
 
+float ggxD(float nh,float a2){float d=nh*nh*(a2-1.)+1.;return a2/(PI*d*d+1e-5);}
+
 void main(){
   vec3 bN=normalize(vN),abN=abs(bN),cv=uCamPos-vW;float dist=length(cv);vec3 V=cv/max(dist,1e-4);
-  vec3 w=pow(abN,vec3(4.));w/=max(w.x+w.y+w.z,1e-4);
-  vec3 p0=vW*uTexSc+vec3(vSt.w*17.3,vSt.w*9.1,-vSt.w*13.7);
-  vec3 p=traceRockRelief(p0,bN,abN,V,dist);
+  vec3 w=pow(abN,vec3(5.));w/=max(w.x+w.y+w.z,1e-4);
+  vec3 p=vW*uTexSc+vec3(vSt.w*17.3,vSt.w*9.1,-vSt.w*13.7);
 
+  // Dual-scale seamless triplanar sampling (macro stone + close-up mineral grain)
   vec4 aX=texture(uAlbTex,p.zy),aY=texture(uAlbTex,p.xz),aZ=texture(uAlbTex,p.xy);
   vec4 nX=texture(uNrmTex,p.zy),nY=texture(uNrmTex,p.xz),nZ=texture(uNrmTex,p.xy);
   vec4 albS=aX*w.x+aY*w.y+aZ*w.z;
-  vec4 a2=dist<45.?texture(uAlbTex,domUV(p,abN)*2.7+0.37):albS;
-  float hS=nX.a*w.x+nY.a*w.y+nZ.a*w.z,cav=clamp(albS.a*(0.65+0.35*a2.a),0.15,1.);
-  float bStr=uBump*(1.-smoothstep(18.,110.,dist)*0.75);
+
+  float detailFade=1.-smoothstep(10.,42.,dist);
+  vec2 domUV=abN.y>=abN.x&&abN.y>=abN.z?p.xz:abN.x>=abN.z?p.zy:p.xy;
+  vec4 a2=detailFade>0.01?texture(uAlbTex,domUV*3.4+0.37):albS;
+  float hS=nX.a*w.x+nY.a*w.y+nZ.a*w.z;
+  float cav=clamp(albS.a*mix(1.,0.7+0.3*a2.a,detailFade),0.22,1.);
+
+  // Crisp triplanar normal perturbation (zero POM seams)
+  float bStr=uBump*(1.-smoothstep(22.,120.,dist)*0.72);
   vec3 tX=(nX.xyz*2.-1.)*vec3(bStr,bStr,1.),tY=(nY.xyz*2.-1.)*vec3(bStr,bStr,1.),tZ=(nZ.xyz*2.-1.)*vec3(bStr,bStr,1.);
   vec3 N=normalize(vec3(bN.x,tX.y+bN.y,tX.x+bN.z)*w.x+vec3(tY.x+bN.x,bN.y,tY.y+bN.z)*w.y+vec3(tZ.x+bN.x,tZ.y+bN.y,bN.z)*w.z);
+  if(detailFade>0.05){
+    float micro=a2.r;
+    vec3 mBump=normalize(N-(dFdx(vW)*dFdx(micro)+dFdy(vW)*dFdy(micro))*1.4*detailFade);
+    N=normalize(mix(N,mBump,0.45*detailFade));
+  }
 
-  float tone=clamp(albS.r*0.62+a2.r*0.24+(0.5+0.5*sin(vEx.z*uStrata+hS*3.8))*0.14,0.,1.);
+  // Geological layering, mineral veins & sun-bleached convex edge wear
+  float tone=clamp(albS.r*0.58+a2.r*0.26+(0.5+0.5*sin(vEx.z*uStrata+hS*3.8))*0.16,0.,1.);
   vec3 alb=mix(uDark,uLight,tone)*mix(vec3(0.86,0.88,0.90),vec3(1.14,1.10,1.04),vSt.x);
-  float vein=smoothstep(0.86,0.97,abs(sin((p.x*1.7+p.y*2.3-p.z*1.3)*2.2+hS*4.2)))*smoothstep(0.45,0.85,albS.a);
-  alb=mix(alb,uVein,vein*0.32)*(0.55+0.45*cav);
+  float vein=smoothstep(0.88,0.98,abs(sin((p.x*1.7+p.y*2.3-p.z*1.3)*2.2+hS*4.2)))*smoothstep(0.45,0.85,albS.a);
+  alb=mix(alb,uVein,vein*0.28);
+  // Subtle weathered edge highlights + dark recessed cavities
+  alb=mix(alb,uVein*0.85,vEx.w*smoothstep(0.55,0.95,hS)*0.18)*(0.52+0.48*cav);
 
-  float tideW=1.-smoothstep(uWaterLevel-0.15,uWaterLevel+0.9+0.1*sin(uTime*1.3+vW.x*0.12),vW.y);
-  float wet=clamp(max(vSt.z,max(tideW,uRain*0.82)),0.,1.);
-  float above=smoothstep(uWaterLevel+0.7,uWaterLevel+2.4,vW.y);
-  float mossM=clamp(smoothstep(0.38,0.86,N.y)*smoothstep(0.35,0.72,1.-cav*0.45+noise(vW.xz*0.65)*0.55)*uMossB*vSt.y*above,0.,0.9);
+  rockDetail(vW,vSt.x,vEx.w,detailFade,alb,N);
+
+  // Wetness (tidal waterline + rain) & coastal algae
+  float tideW=1.-smoothstep(uWaterLevel-0.15,uWaterLevel+0.4+0.08*sin(uTime*1.3+vW.x*0.12),vW.y);
+  float wet=clamp(max(vSt.z,max(tideW,uRain*0.85)),0.,1.);
+  float above=smoothstep(uWaterLevel+0.65,uWaterLevel+2.2,vW.y);
+
+  // Upward-facing moss + pale dry coastal lichen speckles
+  float mossM=clamp(smoothstep(0.40,0.86,N.y)*smoothstep(0.36,0.74,1.-cav*0.42+noise(vW.xz*0.65)*0.55)*uMossB*vSt.y*above,0.,0.88);
+  float lichen=smoothstep(0.68,0.90,noise(vW.xz*2.8+vW.y*1.9))*smoothstep(0.35,0.85,N.y)*above*(1.-mossM)*0.22;
   alb=mix(alb,uMoss*(0.72+0.55*a2.r),mossM);
-  alb=mix(alb,vec3(0.035,0.08,0.035),smoothstep(uWaterLevel+0.45,uWaterLevel-0.25,vW.y)*smoothstep(0.35,0.78,hS)*0.55);
-  alb=pow(max(alb,vec3(0.005)),vec3(1.+0.52*wet*(1.-0.5*mossM)));
+  alb=mix(alb,vec3(0.34,0.36,0.28),lichen);
+  alb=mix(alb,vec3(0.032,0.075,0.032),smoothstep(uWaterLevel+0.42,uWaterLevel-0.25,vW.y)*smoothstep(0.35,0.78,hS)*0.58);
 
-  vec3 L=uSun.y>-0.03?uSun:uMoon,E=uSun.y>-0.03?sunColor()*3.15:moonColor()*2.25;
-  float rEff=clamp(mix(uRough,0.92,mossM)*(1.-0.68*wet),0.16,0.95);
-  float microSh=traceRockSelfShadow(p,bN,abN,L,hS,dist);
-  float diff=oren(N,L,V,rEff)*microSh,ao=clamp(vEx.y*(0.52+0.48*cav),0.24,1.);
-  vec3 amb=mix(clearSky(vec3(0.,1.,0.)),clearSky(normalize(vec3(N.x,0.14,N.z))),0.46)*0.68+vec3(0.10,0.09,0.065)*max(0.,-N.y)*0.55;
-  vec3 H=normalize(L+V);float f0=mix(0.04,0.02,wet),F=f0+(1.-f0)*pow(1.-max(dot(V,H),0.),5.);
-  float spec=pow(max(dot(N,H),0.),mix(96.,10.,rEff*rEff))*F*(0.04+0.95*wet)*max(dot(N,L),0.)*microSh;
+  // Wet rock darkens via internal light trapping
+  alb=pow(max(alb,vec3(0.005)),vec3(1.+0.58*wet*(1.-0.5*mossM)));
+
+  vec3 L=uSun.y>-0.03?uSun:uMoon,E=uSun.y>-0.03?sunColor()*3.1:moonColor()*2.2;
+  float rEff=clamp(mix(uRough,0.95,mossM)*(1.-0.72*wet),0.15,0.96);
+  float diff=oren(N,L,V,rEff);
+  float ao=clamp(vEx.y*(0.48+0.52*cav),0.22,1.);
+
+  vec3 skyCol=clearSky(vec3(0.,1.,0.)),horizCol=clearSky(normalize(vec3(N.x,0.14,N.z)));
+  vec3 groundBounce=vec3(0.11,0.10,0.072)*max(uSun.y,0.08)*0.75;
+  vec3 amb=mix(groundBounce,mix(skyCol,horizCol,0.48)*0.70,N.y*0.5+0.5);
+
+  // Dry rock = matte (no plastic sheen); wet rock = crisp GGX highlight + sky reflection
+  vec3 H=normalize(L+V);
+  float f0=mix(0.025,0.04,wet),F=f0+(1.-f0)*pow(1.-max(dot(V,H),0.),5.);
+  float spec=ggxD(max(dot(N,H),0.),rEff*rEff)*F*(0.03+0.78*wet)*max(dot(N,L),0.)*ao;
 
   vec3 wetRefl=vec3(0.);
   if(wet>0.04){
     vec3 R=reflect(-V,N);R.y=max(R.y,0.01);
     float Fv=f0+(1.-f0)*pow(1.-max(dot(N,V),0.),5.);
-    wetRefl=clearSky(normalize(R))*Fv*wet*(1.-mossM*0.8)*ao*0.72;
+    wetRefl=clearSky(normalize(R))*Fv*wet*(1.-mossM*0.85)*ao*0.68;
   }
 
-  vec3 col=alb*(E*diff*(0.4+0.6*ao)+amb*ao)+E*spec+wetRefl;
+  vec3 col=alb*(E*diff*(0.38+0.62*ao)+amb*ao)+E*spec+wetRefl;
   float fogD=mix(4200.,780.,clamp(uRain+uTurb*4.5,0.,1.));
   col=mix(col,clearSky(normalize(vec3(-V.x,0.008,-V.z))),1.-exp(-pow(dist/fogD,1.38)));
   fragColor=vec4(clamp(col,vec3(0.),vec3(20000.)),1.);}`;
@@ -383,7 +424,7 @@ export class RockSystem {
   readonly gl: WebGL2RenderingContext;
   readonly sky: SkySystem;
   waterLevel: number;
-  raytrace = true;
+  raytrace = false;
   private readonly pRock: GLProgram;
   private readonly albTex: WebGLTexture;
   private readonly nrmTex: WebGLTexture;
@@ -394,8 +435,8 @@ export class RockSystem {
     this.gl = gl; this.sky = sky; this.waterLevel = options.waterLevel ?? 0;
     const mob = options.isMobile ?? false;
     const extA = gl.getExtension("EXT_texture_filter_anisotropic") || gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
-    const maxA = extA ? Math.min(8, gl.getParameter(extA.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 1;
-    this.pRock = makeProgram(gl, ROCK_VS, makeRockFS(mob ? 3 : 4, mob ? 2 : 3));
+    const maxA = extA ? Math.min(mob ? 4 : 8, gl.getParameter(extA.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 1;
+    this.pRock = makeProgram(gl, ROCK_VS, ROCK_FS);
     const { albTex, nrmTex } = makeRockTextures(gl, mob, extA, maxA);
     this.albTex = albTex; this.nrmTex = nrmTex;
     for (const kind of ROCK_KINDS) {

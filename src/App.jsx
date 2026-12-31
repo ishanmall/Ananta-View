@@ -2,9 +2,9 @@ import React, { useEffect, useRef } from "react";
 import { SkySystem, FSQ_VS, makeProgram, clamp, lerp, smoothstep } from "./sky";
 import { SeaSystem } from "./sea";
 import { SandSystem } from "./sand";
+import { RockSystem } from "./rock";
 import { GrassSystem } from "./grass";
 import { TreeSystem } from "./tree";
-import { RockSystem } from "./rock";
 
 if (typeof window !== "undefined") {
   const hook = window.__REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -51,12 +51,17 @@ const BDOWN_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;uniform vec2 uTs;uniform float uFirst;
 in vec2 vUv;out vec4 fragColor;
-vec3 tap(vec2 o){vec3 c=texture(uTex,vUv+o).rgb;if(uFirst>0.5){float l=dot(c,vec3(0.2126,0.7152,0.0722));return c*smoothstep(1.9,3.2,l);}return c;}
+vec3 safeC(vec3 c){return any(isnan(c))||any(isinf(c))?vec3(0.):clamp(c,vec3(0.),vec3(8.0));}
+vec3 tap(vec2 o){
+  vec3 c=safeC(texture(uTex,clamp(vUv+o,vec2(0.001),vec2(0.999))).rgb);
+  if(uFirst>0.5){float l=dot(c,vec3(0.2126,0.7152,0.0722));return c*smoothstep(1.8,3.4,l);}
+  return c;
+}
 void main(){
   vec3 e=tap(vec2(0.)),a=tap(uTs*vec2(-2.,-2.)),b=tap(uTs*vec2(0.,-2.)),c=tap(uTs*vec2(2.,-2.));
   vec3 d=tap(uTs*vec2(-2.,0.)),f=tap(uTs*vec2(2.,0.)),g=tap(uTs*vec2(-2.,2.)),h=tap(uTs*vec2(0.,2.)),i=tap(uTs*vec2(2.,2.));
   vec3 j=tap(uTs*vec2(-1.,-1.)),k=tap(uTs*vec2(1.,-1.)),l=tap(uTs*vec2(-1.,1.)),m=tap(uTs*vec2(1.,1.));
-  fragColor=vec4(min(e*0.125+(a+c+g+i)*0.03125+(b+d+f+h)*0.0625+(j+k+l+m)*0.125,vec3(2000.)),1.);}`;
+  fragColor=vec4(min(e*0.125+(a+c+g+i)*0.03125+(b+d+f+h)*0.0625+(j+k+l+m)*0.125,vec3(8.0)),1.);}`;
 
 const BUP_FS = `#version 300 es
 precision highp float;
@@ -65,13 +70,13 @@ in vec2 vUv;out vec4 fragColor;
 void main(){
   vec3 s=texture(uLow,vUv).rgb*4.+(texture(uLow,vUv+vec2(-uTs.x,0.)).rgb+texture(uLow,vUv+vec2(uTs.x,0.)).rgb+texture(uLow,vUv+vec2(0.,-uTs.y)).rgb+texture(uLow,vUv+vec2(0.,uTs.y)).rgb)*2.
     +texture(uLow,vUv+uTs).rgb+texture(uLow,vUv-uTs).rgb+texture(uLow,vec2(uTs.x,-uTs.y)+vUv).rgb+texture(uLow,vec2(-uTs.x,uTs.y)+vUv).rgb;
-  fragColor=vec4(texture(uHigh,vUv).rgb+s/16.,1.);}`;
+  fragColor=vec4(min(texture(uHigh,vUv).rgb+s/16.,vec3(8.0)),1.);}`;
 
 const COMP_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uScene,uBloomTex,uDepthTex;
 uniform vec2 uTs;
-uniform float uExp,uBloom,uTime,uNear,uFar;
+uniform float uExp,uBloom,uNear,uFar;
 in vec2 vUv;out vec4 fragColor;
 
 float linD(float d){return(2.*uNear*uFar)/(uFar+uNear-(d*2.-1.)*(uFar-uNear));}
@@ -90,26 +95,29 @@ vec3 srgb(vec3 c){return mix(pow(c,vec3(1./2.4))*1.055-0.055,c*12.92,lessThanEqu
 
 void main(){
   vec3 col=texture(uScene,vUv).rgb;
+  if(any(isnan(col))||any(isinf(col)))col=vec3(0.);
   float rawD=texture(uDepthTex,vUv).r;
-  float dither=ign(gl_FragCoord.xy+fract(uTime*7.13)*191.);
+  float dither=ign(gl_FragCoord.xy);
 
-  if(rawD<0.9997){
+  if(rawD<0.9992){
     float z=linD(rawD);
-    if(z<180.){
-      float rad=clamp(9.5/max(z,1.4),1.2,6.5),occ=0.,ang=dither*6.28318;
+    if(z>0.6&&z<90.){
+      float rad=clamp(6.0/max(z,2.0),1.0,3.8),occ=0.;
       for(int i=0;i<4;i++){
-        float a=ang+float(i)*1.570796,rr=rad*(0.45+0.55*float(i&1));
-        float zs=linD(texture(uDepthTex,clamp(vUv+vec2(cos(a),sin(a))*uTs*rr,0.,1.)).r);
-        float dz=z-zs,lim=min(2.4,z*0.18);
-        if(dz>0.03&&dz<lim)occ+=smoothstep(lim,0.03,dz);
+        float a=0.785398+float(i)*1.570796;
+        float zs=linD(texture(uDepthTex,clamp(vUv+vec2(cos(a),sin(a))*uTs*rad,0.001,0.999)).r);
+        float dz=z-zs,lim=min(1.6,z*0.14);
+        if(dz>0.06&&dz<lim)occ+=smoothstep(lim,0.06,dz);
       }
-      col*=1.-clamp((occ*0.25)*0.42*(1.-smoothstep(55.,180.,z)),0.,0.42);
+      col*=1.-clamp((occ*0.25)*0.24*(1.-smoothstep(35.,90.,z)),0.,0.24);
     }
   }
 
-  vec3 c=agx((col+texture(uBloomTex,vUv).rgb*uBloom)*uExp);
-  vec2 v=vUv-0.5;c*=1.-0.16*dot(v,v);
-  fragColor=vec4(srgb(clamp(c+((dither-0.5)/255.)*1.5,0.,1.)),1.);
+  vec3 bloom=texture(uBloomTex,vUv).rgb;
+  if(any(isnan(bloom))||any(isinf(bloom)))bloom=vec3(0.);
+  vec3 c=agx((col+bloom*uBloom)*uExp);
+  vec2 v=vUv-0.5;c*=1.-0.14*dot(v,v);
+  fragColor=vec4(srgb(clamp(c+((dither-0.5)/255.)*1.2,0.,1.)),1.);
 }`;
 
 const makeRng = seed => {
@@ -158,7 +166,7 @@ export default function App() {
     gl.getExtension("OES_texture_float_linear");
 
     const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 768;
-    const LAND_N = isMobile ? 512 : 768, META_N = 512, LAND_SIZE = 1280, BLV = isMobile ? 3 : 4, TREE_X = 68, TREE_Z = 88;
+    const LAND_N = isMobile ? 512 : 768, META_N = 512, LAND_SIZE = 1280, BLV = isMobile ? 3 : 4, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
     const disposers = [];
 
@@ -185,15 +193,6 @@ export default function App() {
         for (let gz = z0; gz <= z1; gz++) for (let gx = x0; gx <= x1; gx++) {
           const k = `${gx},${gz}`; let a = collGrid.get(k); if (!a) { a = []; collGrid.set(k, a); } a.push(c);
         }
-      };
-      const isCrowded = (x, z, minD) => {
-        const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), span = Math.ceil(minD / CELL);
-        for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) {
-          const list = collGrid.get(`${cx + dx},${cz + dz}`);
-          if (!list) continue;
-          for (let i = 0; i < list.length; i++) if (Math.hypot(x - list[i].x, z - list[i].z) < minD) return true;
-        }
-        return false;
       };
       const resolveCollisions = (x, z, y) => {
         const pR = 0.72;
@@ -279,7 +278,7 @@ export default function App() {
               const pk = (g2((wx + 18) / 108, (wz + 62) / 118) * 74 + g2((wx - 54) / 92, (wz + 145) / 102) * 62 + g2((wx + 88) / 72, (wz + 160) / 68) * 38) * (0.42 + 0.85 * rdg(wx * 0.0052, wz * 0.0052));
               const micro = (fbm(wx * 0.022, wz * 0.022, 3) - 0.5) * 1.6 * smoothstep(8, 34, sM);
               h = bS + rolls + pk * smoothstep(18, 86, sM) + micro;
-              h = lerp(h, 8.8, g2((wx - TREE_X) / 36, (wz - TREE_Z) / 36) * 0.62);
+              h = lerp(h, 8.8, g2((wx - SPOT_X) / 36, (wz - SPOT_Z) / 36) * 0.62);
             }
             landH[y * LAND_N + x] = lerp(h, -58, smoothstep(LAND_SIZE * 0.44, LAND_SIZE * 0.495, Math.max(Math.abs(wx), Math.abs(wz))));
           }
@@ -310,32 +309,31 @@ export default function App() {
       gl.bindTexture(gl.TEXTURE_2D, landTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LAND_N, LAND_N, gl.RGBA, gl.FLOAT, landPack);
 
-      setLoad(45, "Compiling Sky & Ocean shaders...");
+      setLoad(44, "Compiling Sky & Ocean shaders...");
       await nextFrame();
       if (!alive) return;
 
       const sky = new SkySystem(gl, { isMobile, hour: 13.8, wind: 6.5, windAngle: 0.52 });
-      const sea = new SeaSystem(gl, sky, { isMobile, landSize: LAND_SIZE, landN: LAND_N, raytrace: false });
+      const sea = new SeaSystem(gl, sky, { isMobile, landSize: LAND_SIZE, landN: LAND_N });
 
-      setLoad(62, "Compiling Terrain & Grass shaders...");
+      setLoad(58, "Compiling Terrain shaders...");
       await nextFrame();
       if (!alive) return;
 
       const sand = new SandSystem(gl, sky, { isMobile, landSize: LAND_SIZE, landN: LAND_N });
-      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, landN: LAND_N, raytrace: false });
 
-      setLoad(78, "Generating Trees & Rocks...");
+      setLoad(70, "Generating Rocks & Meadow Grass...");
       await nextFrame();
       if (!alive) return;
 
-      const trees = new TreeSystem(gl, sky, { isMobile, raytrace: false });
       const rocks = new RockSystem(gl, sky, { isMobile, waterLevel: 0 });
+      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, wind: 6.5 });
       const pBDown = makeProgram(gl, FSQ_VS, BDOWN_FS);
       const pBUp = makeProgram(gl, FSQ_VS, BUP_FS);
       const pComp = makeProgram(gl, FSQ_VS, COMP_FS);
       const fsqVAO = gl.createVertexArray();
 
-      setLoad(90, "Populating island ecosystem...");
+      setLoad(80, "Populating island rocks...");
       await nextFrame();
       if (!alive) return;
 
@@ -369,98 +367,51 @@ export default function App() {
         for (let i = 0; i < 500; i++) { const h = sampleH(px, pz); if (h <= tgtH) return [px, pz, h]; px += dx * 1.2; pz += dz * 1.2; }
         return [sx, sz, sampleH(sx, sz)];
       };
-      const beachPt = findCoast(TREE_X, TREE_Z, 0.72, 0.69, 0.8);
+      const beachPt = findCoast(SPOT_X, SPOT_Z, 0.72, 0.69, 0.8);
 
-      const rand = makeRng(202612), gN = makeNoise2D(6637);
-      const pts = [[TREE_X + 3, TREE_Z + 3], [lerp(TREE_X, beachPt[0], 0.45) - 5, lerp(TREE_Z, beachPt[1], 0.45) + 4], [beachPt[0] - 8, beachPt[1] - 7]];
+      const rand = makeRng(202612);
+      const pts = [[SPOT_X + 3, SPOT_Z + 3], [lerp(SPOT_X, beachPt[0], 0.45) - 5, lerp(SPOT_Z, beachPt[1], 0.45) + 4], [beachPt[0] - 8, beachPt[1] - 7]];
       for (let s = 0; s < pts.length - 1; s++) for (let k = 0; k <= 40; k++) {
         const t = k / 40, px = lerp(pts[s][0], pts[s + 1][0], t) + Math.sin(t * 6.283 + s) * 2.4, pz = lerp(pts[s][1], pts[s + 1][1], t) + Math.cos(t * 6.283 + s) * 1.9;
         const inf = sampleLand(px, pz); if (inf.h > inf.beachTop + 0.15) paintMeta(px, pz, 2.5, 1, 0.88);
       }
 
-      const heroY = sampleH(TREE_X, TREE_Z);
-      trees.addTree({ species: "banyan", x: TREE_X, y: heroY - 0.15, z: TREE_Z, scale: 1.32, heightScale: 1.25, yaw: 0.85, hue: 0.46, seed: 0.42 });
-      addCollider(TREE_X, TREE_Z, 2.0, heroY + 12);
-      paintMeta(TREE_X, TREE_Z, 16, 0, 0.90);
-      paintMeta(TREE_X + 5.2, TREE_Z + 5.0, 4.5, 1, 0.72);
+      paintMeta(SPOT_X + 5.2, SPOT_Z + 5.0, 4.5, 1, 0.72);
 
       for (const [dx, dz, sx, sy, sz, yw] of [[5.2, 5.2, 1.05, 0.48, 0.62, 0.75], [3.0, 6.6, 0.72, 0.42, 0.56, 1.1], [6.9, 3.2, 0.68, 0.38, 0.52, 0.35]]) {
-        const rx = TREE_X + dx, rz = TREE_Z + dz, ry = sampleH(rx, rz);
+        const rx = SPOT_X + dx, rz = SPOT_Z + dz, ry = sampleH(rx, rz);
         rocks.addRock({ kind: "riverStone", x: rx, y: ry - 0.08, z: rz, scaleX: sx, scaleY: sy, scaleZ: sz, yaw: yw, moss: 0.45 });
         addCollider(rx, rz, Math.max(sx, sz) * 0.85, ry + sy * 0.8);
+        paintMeta(rx, rz, Math.max(sx, sz) * 1.4, 1, 1.0);
       }
 
-      for (const [sp, bx, bz, sc] of [
-        ["plumBlossom", TREE_X - 18, TREE_Z + 12, 1.1],
-        ["maple", TREE_X - 26, TREE_Z - 9, 1.02],
-        ["willow", TREE_X + 17, TREE_Z - 16, 1.05],
-        ["birch", TREE_X - 12, TREE_Z - 18, 1.08]
-      ]) {
-        const inf = sampleLand(bx, bz);
-        if (inf.h > inf.beachTop + 1.2 && inf.slope < 0.55) {
-          trees.addTree({ species: sp, x: bx, y: inf.h - 0.12, z: bz, scale: sc, yaw: rand() * 6.283, hue: lerp(0.35, 0.75, rand()), seed: rand() });
-          addCollider(bx, bz, 0.62 * sc, inf.h + 6 * sc);
-          paintMeta(bx, bz, 5.8 * sc, 0, 0.64);
-        }
-      }
-
-      const palmMax = isMobile ? 55 : 105, jungleMax = isMobile ? 140 : 310, rockMax = isMobile ? 120 : 240, pebMax = isMobile ? 90 : 180;
-      const trunkR = { palm: 0.42, plumBlossom: 0.52, peepal: 1.35, banyan: 1.55, jungle: 0.88, pine: 0.55, oak: 0.92, maple: 0.68, willow: 0.64, birch: 0.36 };
-
-      let pc = 0;
-      for (let i = 0; i < palmMax * 36 && pc < palmMax; i++) {
-        const wx = (rand() - 0.5) * 760, wz = (rand() - 0.5) * 860;
-        if (Math.hypot(wx - TREE_X, wz - TREE_Z) < 20 || isPath(wx, wz) || isCrowded(wx, wz, 8.2)) continue;
-        const inf = sampleLand(wx, wz);
-        if (inf.h < inf.beachTop + 0.15 || inf.h > inf.beachTop + 4.4 || inf.slope > 0.46) continue;
-        const sc = lerp(0.84, 1.25, rand()), hSc = sc * lerp(0.92, 1.16, rand());
-        trees.addTree({ species: "palm", x: wx, y: inf.h - 0.14, z: wz, scale: sc, heightScale: hSc, yaw: Math.atan2(-inf.gz, -inf.gx) + (rand() - 0.5) * 0.85, hue: rand(), seed: rand() });
-        addCollider(wx, wz, trunkR.palm * sc, inf.h + 10.5 * hSc);
-        paintMeta(wx, wz, 4.8 * sc, 0, 0.48);
-        pc++;
-      }
-
-      let jc = 0;
-      for (let i = 0; i < jungleMax * 28 && jc < jungleMax; i++) {
-        const wx = (rand() - 0.5) * 740, wz = (rand() - 0.5) * 840, dH = Math.hypot(wx - TREE_X, wz - TREE_Z);
-        if (dH < 24 || (wx > TREE_X - 4 && wz > TREE_Z - 4 && dH < 76) || isPath(wx, wz) || isCrowded(wx, wz, 10.5)) continue;
-        const inf = sampleLand(wx, wz);
-        if (inf.h < inf.beachTop + 2.8 || inf.slope > 0.65) continue;
-        if (gN(wx * 0.01 + 3.2, wz * 0.01 - 4.7) < 0.47 && rand() > 0.08) continue;
-        const r = rand();
-        const sp = inf.h > 32
-          ? (r < 0.48 ? "pine" : r < 0.72 ? "birch" : "jungle")
-          : r < 0.30 ? "jungle" : r < 0.46 ? "oak" : r < 0.58 ? "peepal" : r < 0.67 ? "banyan"
-          : r < 0.76 ? "maple" : r < 0.84 ? "willow" : r < 0.91 ? "birch" : r < 0.96 ? "plumBlossom" : "pine";
-        const sc = lerp(0.86, 1.38, rand()) * lerp(1, 0.78, smoothstep(28, 72, inf.h)), hSc = sc * lerp(0.9, 1.15, rand());
-        trees.addTree({ species: sp, x: wx, y: inf.h - 0.24, z: wz, scale: sc, heightScale: hSc, yaw: rand() * 6.283, hue: rand() * 0.72, seed: rand() });
-        addCollider(wx, wz, trunkR[sp] * sc, inf.h + 11 * hSc);
-        paintMeta(wx, wz, trees.getCanopyRadius(sp) * sc * 0.95, 0, 0.76);
-        jc++;
-      }
+      const rockMax = isMobile ? 120 : 240, pebMax = isMobile ? 90 : 180;
 
       let rc = 0;
       for (let i = 0; i < rockMax * 16 && rc < rockMax; i++) {
         const wx = (rand() - 0.5) * 780, wz = (rand() - 0.5) * 880;
-        if (Math.hypot(wx - TREE_X, wz - TREE_Z) < 11) continue;
+        if (Math.hypot(wx - SPOT_X, wz - SPOT_Z) < 11) continue;
         const inf = sampleLand(wx, wz);
         if (inf.h > -1.3 && inf.h < inf.beachTop + 0.55) {
           const kind = rand() < 0.58 ? "coastal" : "basalt", sc = lerp(0.85, 2.5, Math.pow(rand(), 1.35)), sy = sc * lerp(0.68, 1.15, rand());
           rocks.addRock({ kind, x: wx, y: inf.h - 0.24 * sc, z: wz, scale: sc, scaleY: sy, yaw: rand() * 6.283, wetness: inf.h < 0.65 ? 0.85 : 0.2, moss: 0.35 });
           addCollider(wx, wz, sc * (kind === "coastal" ? 1.32 : 1.15), inf.h + sy * 1.45);
           paintMeta(wx, wz, sc * 1.6, 0, 0.45);
+          paintMeta(wx, wz, sc * 1.45, 1, 1.0);
           rc++;
         } else if (inf.h > 7.5 && inf.slope > 0.38) {
           const sc = lerp(1.2, 3.2, rand());
           rocks.addRock({ kind: "cliffOutcrop", x: wx, y: inf.h - 0.35 * sc, z: wz, scale: sc, yaw: rand() * 6.283, moss: 0.76 });
           addCollider(wx, wz, sc * 1.55, inf.h + sc * 2.1);
           paintMeta(wx, wz, sc * 2.1, 0, 0.55);
+          paintMeta(wx, wz, sc * 1.8, 1, 1.0);
           rc++;
         } else if (inf.h > inf.beachTop + 2.2 && rand() < 0.26 && !isPath(wx, wz)) {
           const kind = rand() < 0.55 ? "mossRock" : "boulder", sc = lerp(0.65, 1.85, Math.pow(rand(), 1.4));
           rocks.addRock({ kind, x: wx, y: inf.h - 0.16 * sc, z: wz, scale: sc, yaw: rand() * 6.283, moss: kind === "mossRock" ? 0.95 : 0.52 });
           addCollider(wx, wz, sc * 1.15, inf.h + sc * 1.1);
           paintMeta(wx, wz, sc * 1.5, 0, 0.48);
+          paintMeta(wx, wz, sc * 1.35, 1, 1.0);
           rc++;
         }
       }
@@ -474,8 +425,34 @@ export default function App() {
         }
       }
 
-      trees.build();
       rocks.build();
+
+      setLoad(90, "Growing tropical jungle...");
+      await nextFrame();
+      if (!alive) return;
+
+      const trees = new TreeSystem(gl, sky, {
+        isMobile,
+        areaHalfSize: 360,
+        seed: 7,
+        getHeight: sampleH,
+        canPlace: (x, z, kind) => {
+          if (Math.hypot(x - SPOT_X, z - SPOT_Z) < 12) return false;
+          if (isPath(x, z)) return false;
+          const inf = sampleLand(x, z);
+          if (kind === "palm") return inf.h > inf.beachTop - 0.25 && inf.h < inf.beachTop + 14 && inf.slope < 0.7;
+          if (kind === "mountainCanopy") return inf.h > 9.0 && inf.slope < 1.35;
+          if (kind === "mountainBush") return inf.h > 7.5 && inf.slope < 1.55;
+          if (kind === "canopy" || kind === "bamboo") return inf.h > inf.beachTop + 1.4 && inf.slope < 1.25;
+          if (kind === "bush") return inf.h > inf.beachTop + 0.6 && inf.slope < 1.45;
+          return inf.h > inf.beachTop + 0.5 && inf.slope < 1.5;
+        },
+        onTrunk: (x, z, r, topY) => {
+          addCollider(x, z, r, topY);
+          paintMeta(x, z, r * 2.2, 0, 0.55);
+        }
+      });
+
       gl.bindTexture(gl.TEXTURE_2D, metaTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, META_N, META_N, gl.RGBA, gl.UNSIGNED_BYTE, metaData);
 
@@ -502,7 +479,7 @@ export default function App() {
       resize();
       window.addEventListener("resize", resize);
 
-      const START = { posX: TREE_X + 6.4, posZ: TREE_Z + 6.6, eyeH: 1.85, yaw: -2.35, pitch: -0.08 };
+      const START = { posX: SPOT_X + 6.4, posZ: SPOT_Z + 6.6, eyeH: 1.85, yaw: -2.35, pitch: -0.08 };
       const st = { ...START, targetYaw: START.yaw, targetPitch: START.pitch, camY: 10, autoWalk: false, snd: false, autoHide: true };
       const matP = new Float32Array(16), matV = new Float32Array(16), matVP = new Float32Array(16);
       const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
@@ -607,8 +584,15 @@ export default function App() {
         if (e.pointerId === tapId && tapMoved < 6) {
           const nx = (e.clientX / window.innerWidth) * 2 - 1, ny = 1 - (e.clientY / window.innerHeight) * 2;
           const hit = sand.raycast(cam, nx, ny, sampleH);
-          if (hit && sampleH(hit[0], hit[1]) > 0.05) { sand.pushStamp(hit[0], hit[1], 0.42, 0.14); sand.playSandCrunch(0.065); }
-          else {
+          if (hit) {
+            const inf = sampleLand(hit[0], hit[1]);
+            if (inf.h > inf.beachTop + 0.2) {
+              grass.pushBend(hit[0], hit[1], 1.0);
+            } else if (inf.h > 0.05) {
+              sand.pushStamp(hit[0], hit[1], 0.42, 0.14);
+              sand.playSandCrunch(0.065);
+            }
+          } else {
             const dx = cam.fwd[0] + cam.right[0] * nx * cam.aspect * cam.tanHalf + cam.up[0] * ny * cam.tanHalf;
             const dy = cam.fwd[1] + cam.up[1] * ny * cam.tanHalf;
             const dz = cam.fwd[2] + cam.right[2] * nx * cam.aspect * cam.tanHalf + cam.up[2] * ny * cam.tanHalf;
@@ -631,7 +615,13 @@ export default function App() {
       canvas.addEventListener("wheel", onWheel, { passive: true }); canvas.addEventListener("contextmenu", onCtx);
       window.addEventListener("keydown", onKD); window.addEventListener("keyup", onKU); window.addEventListener("blur", onBlur);
 
-      const syncWind = w => { sky.setWind(w); sea.setParams({ wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); };
+      const syncWind = w => {
+        sky.setWind(w);
+        sea.setParams({ wind: w });
+        sand.setParams({ wind: w });
+        grass.setParams({ wind: w });
+        trees.setParams({ wind: w });
+      };
 
       uiEl.querySelectorAll("[data-h]").forEach(b => {
         b.onclick = () => {
@@ -647,7 +637,7 @@ export default function App() {
       refs.storm.current.onchange = e => {
         const on = e.target.checked, w = on ? 14.5 : 6.5;
         sky.setStorm(on); refs.wind.current.value = w;
-        sea.setParams({ storm: on, wind: w }); sand.setParams({ wind: w }); grass.setParams({ storm: on, wind: w });
+        sea.setParams({ storm: on, wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w });
       };
       refs.walk.current.onchange = e => { st.autoWalk = e.target.checked; };
       refs.snd.current.onchange = e => {
@@ -660,9 +650,10 @@ export default function App() {
 
       const resetAll = () => {
         sky.reset(); sky.setHour(13.8); sky.setWind(6.5, 0.52); sky.setStorm(false);
-        sea.reset(); sea.setParams({ wind: 6.5, clarity: 1.15, chl: 0.14, raytrace: false });
+        sea.reset(); sea.setParams({ wind: 6.5, clarity: 1.15, chl: 0.14 });
         sand.reset(); sand.setParams({ wind: 6.5, grainUm: 220, ironPct: 0.65, moisture: 0.06 });
-        grass.reset(); grass.setParams({ wind: 6.5, chlorophyll: 54, senescence: 0.04, moisture: 0.48, backLightStrength: 0.62, raytrace: false });
+        grass.reset(); grass.setParams({ wind: 6.5, preset: 0 });
+        trees.reset();
         st.posX = START.posX; st.posZ = START.posZ; st.eyeH = START.eyeH;
         st.yaw = st.targetYaw = START.yaw; st.pitch = st.targetPitch = START.pitch; st.autoWalk = false;
         st.camY = Math.max(sampleH(st.posX, st.posZ), 0) + st.eyeH;
@@ -691,7 +682,7 @@ export default function App() {
         [pBDown, pBUp, pComp].forEach(p => gl.deleteProgram(p.p));
         gl.deleteVertexArray(fsqVAO); gl.deleteTexture(landTex); gl.deleteTexture(metaTex);
         freeFBO(sceneFBO); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
-        trees.dispose(); rocks.dispose(); grass.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
+        trees.dispose(); grass.dispose(); rocks.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
       });
 
       let lastT = performance.now(), hudT = 0;
@@ -704,10 +695,10 @@ export default function App() {
 
         if (qualMode === "auto") {
           drsTimer += dt;
-          if (drsTimer > 1.4) {
+          if (drsTimer > 0.9) {
             drsTimer = 0;
-            if (avgFps < 36 && drsScale > 0.56) { drsScale = Math.max(0.55, drsScale - 0.12); resize(); }
-            else if (avgFps > 54 && drsScale < 1.0) { drsScale = Math.min(1.0, drsScale + 0.08); resize(); }
+            if (avgFps < 44 && drsScale > 0.56) { drsScale = Math.max(0.55, drsScale - 0.1); resize(); }
+            else if (avgFps > 56 && drsScale < 1.0) { drsScale = Math.min(1.0, drsScale + 0.06); resize(); }
           }
         }
 
@@ -726,23 +717,24 @@ export default function App() {
         const side = clamp(keySide + joy.x, -1, 1);
         const run = !!keys.ShiftLeft || !!keys.ShiftRight;
         if ((Math.abs(fwd) > 0.02 || Math.abs(side) > 0.02) && !sky.state.paused) {
-          const spd = (run ? 14.5 : 5.0) * (1 + Math.max(0, st.eyeH - 2) * 0.055);
+          const spd = (run ? 14.5 : st.autoWalk ? 8.0 : 5.0) * (1 + Math.max(0, st.eyeH - 2) * 0.055);
           const mx = (-Math.sin(st.yaw) * fwd + Math.cos(st.yaw) * side) * spd * dt;
           const mz = (-Math.cos(st.yaw) * fwd - Math.sin(st.yaw) * side) * spd * dt;
           const nx = clamp(st.posX + mx, -1000, 1000), nz = clamp(st.posZ + mz, -1000, 1000);
           const [rx, rz] = resolveCollisions(nx, nz, st.camY);
           st.posX = rx; st.posZ = rz;
-          if (st.eyeH < 4.5 && Math.hypot(mx, mz) > 0.01) grass.pushBend(rx, rz, 1.0, 0.72, mx, mz);
         }
 
         const lInf = sampleLand(st.posX, st.posZ), landY = lInf.h;
         st.camY += (Math.max(landY, 0) + st.eyeH - st.camY) * Math.min(dt * 8, 1);
         sand.trackStep(st.posX, st.posZ, st.eyeH, landY, lInf.beachTop, run);
+        grass.trackStep(st.posX, st.posZ, st.eyeH, landY, lInf.beachTop, run);
         updateCam();
 
         sea.update(dt, landY);
         sand.update(dt, st.posX, st.posZ, landTex);
-        grass.update(dt, st.posX, st.posZ, st.eyeH, landY);
+        grass.update(dt, landY, lInf.beachTop);
+        trees.update(dt);
 
         if (st.snd && landY > 2 && st.eyeH < 36 && sky.state.time > nextBird) {
           nextBird = sky.state.time + 3.2 + Math.random() * 6.5; playBird();
@@ -753,21 +745,24 @@ export default function App() {
           refs.info.current.textContent = `${z} | Alt ${st.eyeH.toFixed(1)}m | ${Math.round(avgFps)} FPS | Hs ${sea.state.hs.toFixed(1)}m`;
         }
 
+        grass.renderShadow(cam, landTex, metaTex);
+
         gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fb);
         gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);
+        gl.disable(gl.BLEND); gl.depthMask(true);
         gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
         const ctr = [st.posX, st.posZ];
         sky.renderSky(cam);
         sand.renderTerrain(cam, matVP, ctr, landTex, metaTex);
         rocks.render(cam, matVP);
-        grass.render(cam, matVP, landTex, metaTex, st.eyeH);
-        trees.render(cam, matVP, sceneFBO.h);
+        trees.render(cam, matVP);
+        grass.render(cam, matVP, landTex, metaTex);
         sand.renderParticles(cam, matVP, ctr, landTex, sceneFBO.h);
         sea.render(cam, matVP, ctr, landTex);
         sky.renderRain(cam, matVP);
 
-        gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(fsqVAO);
+        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(fsqVAO);
         gl.useProgram(pBDown.p); gl.uniform1i(pBDown.u.uTex, 0);
         for (let i = 0; i < BLV; i++) {
           const src = i === 0 ? sceneFBO : bloomD[i - 1], dst = bloomD[i];
@@ -792,9 +787,10 @@ export default function App() {
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bloomU[0].tex); gl.uniform1i(pComp.u.uBloomTex, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.depthTex); gl.uniform1i(pComp.u.uDepthTex, 2);
         gl.uniform2f(pComp.u.uTs, 1 / viewW, 1 / viewH);
-        gl.uniform1f(pComp.u.uExp, sky.getExposure()); gl.uniform1f(pComp.u.uBloom, 0.13);
-        gl.uniform1f(pComp.u.uTime, sky.state.time); gl.uniform1f(pComp.u.uNear, camNear); gl.uniform1f(pComp.u.uFar, camFar);
+        gl.uniform1f(pComp.u.uExp, sky.getExposure()); gl.uniform1f(pComp.u.uBloom, 0.11);
+        gl.uniform1f(pComp.u.uNear, camNear); gl.uniform1f(pComp.u.uFar, camFar);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
       };
       rafId = requestAnimationFrame(frame);
     })();
@@ -817,7 +813,6 @@ export default function App() {
       <canvas ref={refs.canvas} />
       <div className="ev-joy" ref={refs.joy}><i ref={refs.joyKnob} /></div>
       <div className="ev-ui" ref={refs.ui}>
-        <button data-h="7.2">Morning</button>
         <button data-h="13.8">Day</button>
         <button data-h="17.65">Sunset</button>
         <button data-h="0.5">Midnight</button>

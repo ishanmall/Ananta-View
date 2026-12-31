@@ -10,14 +10,47 @@ export interface SkyState {
   hour: number; wind: number; windAngle: number; storm: boolean; paused: boolean; raytrace: boolean;
   time: number; rain: number; flash: number; turb: number; sunFlat: number; sun: Vec3; moon: Vec3;
 }
+export interface SkyLighting {
+  isDay: boolean;
+  mainDir: Vec3;
+  mainColor: Vec3;
+  mainIntensity: number;
+  skyAmbient: Vec3;
+  groundAmbient: Vec3;
+  flashColor: Vec3;
+  flashIntensity: number;
+  lightVP: Float32Array;
+}
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-export const smoothstep = (e0: number, e1: number, x: number) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+export const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 export function isMobileDevice(): boolean {
   if (typeof navigator === "undefined") return false;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+}
+
+/** Creates a high-performance WebGL2 context with HDR float-buffer support enabled when available. */
+export function createWebGL2Context(
+  canvas: HTMLCanvasElement,
+  antialias = true
+): WebGL2RenderingContext {
+  const gl = canvas.getContext("webgl2", {
+    antialias,
+    alpha: false,
+    depth: true,
+    stencil: false,
+    powerPreference: "high-performance",
+  });
+  if (!gl) throw new Error("WebGL2 is required.");
+  gl.getExtension("EXT_color_buffer_float");
+  gl.getExtension("OES_texture_float_linear");
+  return gl;
 }
 
 export function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
@@ -25,7 +58,8 @@ export function compileShader(gl: WebGL2RenderingContext, type: number, src: str
   gl.shaderSource(sh, src);
   gl.compileShader(sh);
   if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(sh); gl.deleteShader(sh);
+    const log = gl.getShaderInfoLog(sh);
+    gl.deleteShader(sh);
     throw new Error(log || "Shader compile failed");
   }
   return sh;
@@ -46,8 +80,12 @@ function finishProgram(gl: WebGL2RenderingContext, { p, vs, fs }: Pending): GLPr
   const log = ok ? "" : gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(p) || "Program link failed";
   gl.deleteShader(vs); gl.deleteShader(fs);
   if (!ok) { gl.deleteProgram(p); throw new Error(log); }
-  const u: Record<string, WebGLUniformLocation | null> = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
-  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); if (info) u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, info.name); }
+  const u: Record<string, WebGLUniformLocation | null> = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    if (info) u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, info.name);
+  }
   return { p, u };
 }
 
@@ -55,14 +93,48 @@ export function makeProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: st
   return finishProgram(gl, startProgram(gl, vsSrc, fsSrc));
 }
 
+/** Builds an orthographic light-space View-Projection matrix for directional shadow mapping. */
+export function buildLightVP(lightDir: Vec3, center: Vec3, halfExtent = 60, depth = 160): Float32Array {
+  const fx = -lightDir[0], fy = -lightDir[1], fz = -lightDir[2];
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  const Fx = fx / fl, Fy = fy / fl, Fz = fz / fl;
+
+  const upX = Math.abs(Fy) > 0.98 ? 1 : 0;
+  const upY = Math.abs(Fy) > 0.98 ? 0 : 1;
+  const upZ = 0;
+
+  let rx = upY * Fz - upZ * Fy, ry = upZ * Fx - upX * Fz, rz = upX * Fy - upY * Fx;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  rx /= rl; ry /= rl; rz /= rl;
+
+  const ux = Fy * rz - Fz * ry, uy = Fz * rx - Fx * rz, uz = Fx * ry - Fy * rx;
+  const dot = (ax: number, ay: number, az: number) => ax * center[0] + ay * center[1] + az * center[2];
+
+  const invE = 1 / halfExtent;
+  const invD = 1 / depth;
+
+  // Column-major 4x4 matrix
+  return new Float32Array([
+    rx * invE, ux * invE, Fx * invD, 0,
+    ry * invE, uy * invE, Fy * invD, 0,
+    rz * invE, uz * invE, Fz * invD, 0,
+    -dot(rx, ry, rz) * invE, -dot(ux, uy, uz) * invE, -dot(Fx, Fy, Fz) * invD, 1,
+  ]);
+}
+
 export const FSQ_VS = `#version 300 es
 out vec2 vUv;
-void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);vUv=p*0.5+0.5;gl_Position=vec4(p,0.,1.);}`;
+void main(){
+  vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+  vUv=p*0.5+0.5;
+  gl_Position=vec4(p,0.,1.);
+}`;
 
 export const SKY_COMMON_GLSL = `
 precision highp float;
 precision highp sampler2D;
 precision highp sampler3D;
+precision highp sampler2DShadow;
 const float PI=3.14159265359;
 const vec3 BR=vec3(0.041,0.097,0.242),BO=vec3(0.008,0.022,0.002);
 uniform vec3 uSun,uMoon,uCamPos,uSunCol,uMoonCol;
@@ -83,7 +155,33 @@ vec3 h33(vec3 p){p=fract(p*vec3(0.1031,0.1030,0.0973));p+=dot(p,p.yxz+33.33);ret
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(uNoise2,(i+f+0.5)/256.,0.).r;}
 float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(uNoise3,(i+f+0.5)/64.,0.).r;}
 float fbm(vec2 p){float v=0.,a=0.5;for(int i=0;i<4;i++){v+=a*noise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=0.5;}return v;}
+float fbm5(vec2 p){float v=0.,a=0.5;for(int i=0;i<5;i++){v+=a*noise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=0.5;}return v;}
 float fbm3(vec3 p){float v=0.,a=0.5;for(int i=0;i<3;i++){v+=a*n3(p);p=p*2.03+vec3(13.7,-7.3,5.1);a*=0.5;}return v;}
+
+// Drifting world-space cloud shadow attenuation (1.0 = sunlit, ~0.32 = under dense cumulus)
+float cloudShadow(vec3 worldPos){
+  vec3 L=uSun.y>-0.03?uSun:uMoon;
+  if(L.y<=0.02)return 1.;
+  vec2 proj=worldPos.xz+L.xz*(180./max(L.y,0.18));
+  vec2 p=proj*0.0028-uDrift2;
+  float cov=0.47-0.24*uRain;
+  float dens=smoothstep(cov,0.82-0.16*uRain,fbm(p));
+  return mix(1.,0.32,dens*(1.-uRain*0.45));
+}
+
+// 9-tap hardware PCF shadow lookup for WebGL2 sampler2DShadow
+float sampleShadowPCF(sampler2DShadow shMap,mat4 lvp,vec3 worldPos,vec3 N,float mapSize){
+  vec3 L=uSun.y>-0.03?uSun:uMoon;
+  vec4 sc=lvp*vec4(worldPos+N*0.05,1.);
+  vec3 s=sc.xyz/max(sc.w,1e-4)*0.5+0.5;
+  if(any(lessThan(s,vec3(0.)))||any(greaterThan(s,vec3(1.))))return 1.;
+  float bias=max(0.0014*(1.-dot(N,L)),0.0005);
+  float texel=1./max(mapSize,512.),r=0.;
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+    r+=texture(shMap,vec3(s.xy+vec2(x,y)*texel,s.z-bias));
+  }
+  return r/9.;
+}
 
 vec3 sunGlow(vec3 d){
   float sd=max(dot(d,uSun),0.),low=1.-smoothstep(0.,0.32,max(uSun.y,0.));
@@ -144,24 +242,45 @@ vec3 clearSky(vec3 d){
 vec3 cloudAmbient(vec3 d){
   float m=mornAmt(),e=eveAmt();
   vec3 warmUnder=mix(vec3(0.55,0.36,0.26),vec3(0.92,0.52,0.24),e)*clamp(m*0.5+e,0.,1.)*smoothstep(-0.1,0.08,uSun.y);
-  return mix(clearSky(normalize(vec3(d.x,0.08,d.z))),clearSky(vec3(0.,1.,0.)),0.48)*0.76+warmUnder*0.48;
+  return mix(clearSky(normalize(vec3(d.x,0.08,d.z))),clearSky(vec3(0.,1.,0.)),0.48)*0.78+warmUnder*0.48;
 }
 
 vec4 clouds(vec3 d){
-  if(d.y<=0.002)return vec4(0.);
-  float t=(sqrt(d.y*d.y+0.026)-d.y)*38.;
-  vec2 p=d.xz*t*0.65-uDrift2;
-  float base=fbm(p+0.48*noise(p*2.1));
-  float dens=smoothstep(0.49-0.24*uRain,0.81-0.18*uRain,base);
+  float fade=smoothstep(0.008,0.15,d.y);
+  if(fade<=0.001)return vec4(0.);
+  float t=(sqrt(d.y*d.y+0.028)-d.y)*36.;
+  float distFade=fade*exp(-max(t-2.2,0.)*0.18);
+  vec2 p=d.xz*t*0.58-uDrift2;
+
+  vec2 warp=vec2(noise(p*0.85+vec2(1.7,3.1)),noise(p*0.85+vec2(5.2,-2.4)))-0.5;
+  float base=fbm5(p+warp*0.68);
+  float cov=0.47-0.24*uRain;
+  float cum=smoothstep(cov,0.82-0.16*uRain,base);
+
+  vec2 pC=d.xz*(t*0.36)-uDrift2*0.42;
+  float cir=smoothstep(0.56,0.86,fbm(pC*vec2(1.35,0.65)+warp*0.45))*0.34*(1.-uRain*0.7);
+  float dens=clamp(cum+cir*(1.-cum*0.85),0.,1.);
   if(dens<0.002)return vec4(0.);
+
   vec3 L=uSun.y>-0.05?uSun:uMoon;
-  float sh=smoothstep(0.40,0.84,fbm(p+L.xz*0.22));
-  float mu=max(dot(d,L),0.),hg=0.65*pow(mu,6.)+2.2*pow(mu,22.);
-  float beer=exp(-1.95*sh)*(0.45+0.55*(1.-exp(-2.2*dens)));
-  vec3 c=cloudAmbient(d)+(sunColor()*(1.2+hg)+moonColor()*(0.55+0.9*pow(mu,8.)))*beer+vec3(0.55,0.65,0.95)*uFlash*0.65;
-  float fade=smoothstep(0.005,0.13,d.y)*exp(-max(t-2.4,0.)*0.22);
-  c=mix(clearSky(d),c*(1.-0.45*uRain),clamp(fade+0.25,0.,1.));
-  return vec4(c,dens*fade*mix(0.86,0.96,uRain)*(1.-0.42*(1.-smoothstep(-0.14,0.02,uSun.y))*(1.-uRain)));
+  vec2 lDir=L.xz/max(abs(L.y)+0.35,0.45);
+  float sh=0.;
+  sh+=smoothstep(cov-0.06,0.82,fbm(p+lDir*0.10+warp*0.4))*0.50;
+  sh+=smoothstep(cov-0.06,0.82,fbm(p+lDir*0.24+warp*0.3))*0.32;
+  sh+=smoothstep(cov-0.06,0.82,fbm(p+lDir*0.44+warp*0.2))*0.18;
+
+  float mu=max(dot(d,L),0.);
+  float hg=0.58*pow(mu,5.)+1.85*pow(mu,18.);
+  float powder=0.52+0.48*(1.-exp(-dens*2.8));
+  float beer=exp(-1.75*sh)*powder;
+
+  vec3 amb=cloudAmbient(d)*mix(0.82,1.12,smoothstep(0.2,0.85,dens));
+  vec3 direct=(sunColor()*(1.28+hg)+moonColor()*(0.55+0.85*pow(mu,8.)))*beer;
+  vec3 c=amb+direct+vec3(0.55,0.65,0.95)*uFlash*0.65;
+  c=mix(clearSky(d),c*(1.-0.42*uRain),clamp(distFade+0.18,0.,1.));
+
+  float alpha=dens*distFade*mix(0.88,0.96,uRain)*(1.-0.42*(1.-smoothstep(-0.14,0.02,uSun.y))*(1.-uRain));
+  return vec4(c,clamp(alpha,0.,1.));
 }
 
 vec3 sky(vec3 d){
@@ -170,90 +289,14 @@ vec3 sky(vec3 d){
   return mix(bg,cl.rgb,cl.a)+sunGlow(d)*(1.-cl.a*0.55);
 }`;
 
-const CLOUD_RT_GLSL = `
-float raySphereOut(float r0,float dy,float h){
-  float b=r0*dy,c=-h*(2.*r0+h);
-  return -c/(b+sqrt(max(b*b-c,0.)));
-}
-float cloudDensity3D(vec3 p,float hNorm){
-  float shape=smoothstep(0.,0.22,hNorm)*(1.-smoothstep(0.55,1.,hNorm));
-  float lo=0.47-0.22*uRain;
-  if(shape*0.94<=lo)return 0.;
-  vec3 q=vec3((p.xz-uDrift3)*0.00032,p.y*0.00055);
-  float base=fbm3(q+vec3(0.36*n3(q*2.15)));
-  return smoothstep(lo,0.82-0.16*uRain,base*shape);
-}
-float cloudDensityLight(vec3 p,float hNorm){
-  float shape=smoothstep(0.,0.22,hNorm)*(1.-smoothstep(0.55,1.,hNorm));
-  float lo=0.47-0.22*uRain;
-  if(shape*0.94<=lo)return 0.;
-  vec3 q=vec3((p.xz-uDrift3)*0.00032,p.y*0.00055);
-  return smoothstep(lo,0.82-0.16*uRain,(n3(q)*0.65+n3(q*2.05+vec3(13.7,-7.3,5.1))*0.35)*shape);
-}
-vec4 cloudsRT(vec3 d){
-  if(d.y<=0.002)return vec4(0.);
-  const float R0=6371000.,C0=1800.,C1=3400.;
-  float t0=raySphereOut(R0,d.y,C0),t1=raySphereOut(R0,d.y,C1);
-  float span=min(t1-t0,14000.);
-  if(span<=1.)return vec4(0.);
-  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-  float dt=span/float(STEPS),t=t0+dt*jit;
-  vec3 L=uSun.y>-0.05?uSun:uMoon;
-  float mu=max(dot(d,L),0.);
-  float hg=0.65*pow(mu,6.)+2.2*pow(mu,22.);
-  vec3 ambBase=cloudAmbient(d);
-  vec3 direct=sunColor()*(1.25+hg)+moonColor()*(0.55+0.9*pow(mu,8.));
-  float lStep=780./float(LSTEPS);
-  vec3 accum=vec3(0.);float trans=1.;
-  for(int i=0;i<STEPS;i++){
-    vec3 p=d*t;
-    float hNorm=clamp((length(p+vec3(0.,R0,0.))-R0-C0)/(C1-C0),0.,1.);
-    float dens=cloudDensity3D(p,hNorm);
-    if(dens>0.003){
-      float lt=0.;
-      for(int j=1;j<=LSTEPS;j++){
-        vec3 lp=p+L*(float(j)*lStep);
-        float lh=clamp((length(lp+vec3(0.,R0,0.))-R0-C0)/(C1-C0),0.,1.);
-        lt+=cloudDensityLight(lp,lh)*lStep;
-      }
-      float beer=exp(-lt*0.0024)*(0.45+0.55*(1.-exp(-dens*2.4)));
-      vec3 lit=ambBase*(0.68+0.32*hNorm)+direct*beer+vec3(0.55,0.65,0.95)*uFlash*0.65;
-      float stepA=1.-exp(-dens*dt*0.00115);
-      accum+=trans*lit*stepA;
-      trans*=(1.-stepA);
-      if(trans<0.03)break;
-    }
-    t+=dt;
-  }
-  float a=1.-trans;
-  if(a<0.002)return vec4(0.);
-  vec3 col=accum/max(a,1e-4);
-  float fade=smoothstep(0.005,0.13,d.y)*exp(-max(t0*0.00012-2.4,0.)*0.22);
-  col=mix(clearSky(d),col*(1.-0.45*uRain),clamp(fade+0.25,0.,1.));
-  return vec4(col,a*fade*mix(0.86,0.96,uRain)*(1.-0.42*(1.-smoothstep(-0.14,0.02,uSun.y))*(1.-uRain)));
-}`;
-
 const RAY_GLSL = `
-uniform vec3 uFwd,uRight,uUp;uniform float uTanHalf,uAspect,uLDR;
+uniform vec3 uFwd,uRight,uUp;uniform float uTanHalf,uAspect;
 in vec2 vUv;out vec4 fragColor;
 vec3 viewRay(){vec2 ndc=vUv*2.-1.;return normalize(uFwd+uRight*(ndc.x*uAspect*uTanHalf)+uUp*(ndc.y*uTanHalf));}`;
-
-const cloudFS = (mob: boolean) => `#version 300 es
-#define STEPS ${mob ? 6 : 8}
-#define LSTEPS ${mob ? 1 : 2}
-${SKY_COMMON_GLSL}
-${RAY_GLSL}
-${CLOUD_RT_GLSL}
-void main(){
-  vec4 cl=cloudsRT(viewRay());
-  vec3 c=uLDR>0.5?cl.rgb/(1.+cl.rgb):cl.rgb;
-  fragColor=vec4(c*cl.a,cl.a);
-}`;
 
 const SKY_FS = `#version 300 es
 ${SKY_COMMON_GLSL}
 ${RAY_GLSL}
-uniform sampler2D uCloudTex;
 
 vec3 starLayer(vec3 d,float sc,float rad,float jit,float thr,float bMul,float twSpd){
   vec3 p=d*sc,id=floor(p),f=fract(p)-0.5,h=h33(id);
@@ -267,15 +310,7 @@ vec3 starLayer(vec3 d,float sc,float rad,float jit,float thr,float bMul,float tw
 void main(){
   vec3 d=viewRay(),c=clearSky(d);
   float night=1.-smoothstep(-0.14,0.02,uSun.y),dustOcc=0.,galB=1.5;
-  vec4 cl=vec4(0.);
-  if(d.y>0.002){
-    vec4 s=textureLod(uCloudTex,vUv,0.);
-    if(s.a>0.002){
-      vec3 rgb=s.rgb/s.a;
-      if(uLDR>0.5){rgb=min(rgb,vec3(0.98));rgb/=1.-rgb;}
-      cl=vec4(rgb,s.a);
-    }
-  }
+  vec4 cl=clouds(d);
   if(night>0.01&&d.y>0.&&cl.a<0.97){
     c+=milkyWay(d,true,dustOcc,galB);
     float galD=exp(-galB*galB*18.),vis=night*(1.-uRain)*smoothstep(0.008,0.16,d.y)*(1.-dustOcc*0.68);
@@ -303,7 +338,7 @@ void main(){
     if(sE>0.001){float om=1.-sqrt(max(1.-min(sr*sr,1.),0.));vec3 limb=max(vec3(1.)-vec3(0.36,0.48,0.62)*om-vec3(0.20,0.22,0.18)*om*om,vec3(0.25));
     c+=sunColor()*limb*(0.92+0.08*fbm(sp*9.+vec2(uTime*0.06,-uTime*0.04)))*56.*smoothstep(-0.055,0.02,uSun.y)*(1.-0.88*uRain)*(1.-cl.a*0.65)*sE;}
   }
-  fragColor=vec4(c,1.);}`;
+  fragColor=vec4(clamp(c,vec3(0.),vec3(20000.)),1.);}`;
 
 const RAIN_VS = `#version 300 es
 precision highp float;
@@ -319,6 +354,47 @@ precision highp float;
 uniform float uRain;out vec4 fragColor;
 void main(){fragColor=vec4(0.68,0.76,0.86,0.34*uRain);}`;
 
+// HDR ACES Filmic Tone Mapping + Screen-Space Crepuscular God-Rays
+const POST_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uColorTex;
+uniform vec2 uSunScreen;
+uniform vec3 uSunCol;
+uniform float uExposure,uGodRayStrength,uFlash;
+
+vec3 aces(vec3 x){
+  return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.,1.);
+}
+
+void main(){
+  vec3 col=texture(uColorTex,vUv).rgb;
+
+  // Screen-space radial sun shafts (god-rays)
+  if(uGodRayStrength>0.005){
+    vec2 delta=(vUv-uSunScreen)*(1./24.)*0.85;
+    vec2 uv=vUv;
+    float decay=1.0;
+    vec3 shafts=vec3(0.);
+    for(int i=0;i<24;i++){
+      uv-=delta;
+      vec3 s=texture(uColorTex,clamp(uv,vec2(0.001),vec2(0.999))).rgb;
+      float lum=dot(s,vec3(0.2126,0.7152,0.0722));
+      shafts+=s*smoothstep(1.2,4.5,lum)*decay;
+      decay*=0.94;
+    }
+    col+=shafts*(uGodRayStrength*0.032)*uSunCol;
+  }
+
+  col+=vec3(0.18,0.22,0.34)*uFlash;
+  col=aces(col*uExposure);
+  // Subtle cinematic vignette
+  vec2 q=vUv*2.-1.;
+  col*=1.-dot(q,q)*0.09;
+  fragColor=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),1.);
+}`;
+
 const refractDeg = (deg: number) => (deg < -1.8 ? 0 : 1.02 / Math.tan(((deg + 10.3 / (deg + 5.11)) * Math.PI) / 180) / 60);
 
 function celestialDir(out: Vec3, ha: number, dec: number, lat = (22 * Math.PI) / 180): number {
@@ -331,33 +407,89 @@ function celestialDir(out: Vec3, ha: number, dec: number, lat = (22 * Math.PI) /
   return deg;
 }
 
+// ============================================================================
+// WEBGL2 HARDWARE SHADOW MAP RENDERER
+// ============================================================================
+
+export class ShadowMapRenderer {
+  readonly gl: WebGL2RenderingContext;
+  readonly size: number;
+  readonly tex: WebGLTexture;
+  readonly fbo: WebGLFramebuffer;
+  lightVP: Float32Array = new Float32Array(16);
+
+  constructor(gl: WebGL2RenderingContext, size = 2048) {
+    this.gl = gl;
+    this.size = size;
+    this.tex = gl.createTexture()!;
+    this.fbo = gl.createFramebuffer()!;
+
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.tex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  begin(lightDir: Vec3, center: Vec3, halfExtent = 60, depth = 160): Float32Array {
+    const gl = this.gl;
+    this.lightVP = buildLightVP(lightDir, center, halfExtent, depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.viewport(0, 0, this.size, this.size);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    return this.lightVP;
+  }
+
+  end(): void {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+  }
+
+  bind(u: Record<string, WebGLUniformLocation | null>, unit = 8): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.activeTexture(gl.TEXTURE0);
+    if (u.uShadowMap) gl.uniform1i(u.uShadowMap, unit);
+    if (u.uLVP) gl.uniformMatrix4fv(u.uLVP, false, this.lightVP);
+    if (u.uShadowMapSize) gl.uniform1f(u.uShadowMapSize, this.size);
+  }
+
+  dispose(): void {
+    this.gl.deleteTexture(this.tex);
+    this.gl.deleteFramebuffer(this.fbo);
+  }
+}
+
+// ============================================================================
+// SKY SYSTEM (ATMOSPHERE, CLOUDS, STARS, RAIN, LIGHTNING & LIGHTING)
+// ============================================================================
+
 export class SkySystem {
   readonly gl: WebGL2RenderingContext;
   readonly state: SkyState;
   readonly fsqVAO: WebGLVertexArrayObject;
   readonly isMobile: boolean;
   private pSky: GLProgram | null = null;
-  private pCloud: GLProgram | null = null;
   private skyPending: Pending | null;
-  private cloudPending: Pending | null;
   private readonly pRain: GLProgram;
   private readonly rainVAO: WebGLVertexArrayObject;
   private readonly rainVB: WebGLBuffer;
   private readonly rainCount: number;
   private readonly parallel: { COMPLETION_STATUS_KHR: number } | null;
-  private readonly hdr: boolean;
   private readonly unit: number;
   private readonly noise2: WebGLTexture;
   private readonly noise3: WebGLTexture;
-  private readonly cloudTex: WebGLTexture;
-  private readonly cloudFB: WebGLFramebuffer;
-  private cloudW = 0;
-  private cloudH = 0;
-  private cloudScale: number;
-  private readonly maxScale: number;
-  private readonly adaptive: boolean;
-  private frameAvg = 1 / 60;
-  private cooldown = 3;
   private readonly drift2: Vec2 = [0, 0];
   private readonly drift3: Vec2 = [0, 0];
   private readonly rainOff: Vec3 = [0, 0, 0];
@@ -368,23 +500,16 @@ export class SkySystem {
     this.isMobile = mob;
     this.state = {
       hour: options.hour ?? 13.8, wind, windAngle: options.windAngle ?? 0.55, storm: options.storm ?? false,
-      paused: false, raytrace: true, time: 0, rain: 0, flash: 0,
-      turb: 0.017 + 0.0022 * Math.exp(wind * 0.115), sunFlat: 1, sun: [0, 0.5, 0.8], moon: [0, -0.5, -0.8]
+      paused: false, raytrace: options.raytrace ?? false, time: 0, rain: 0, flash: 0,
+      turb: 0.017 + 0.0022 * Math.exp(wind * 0.115), sunFlat: 1, sun: [0, 0.5, 0.8], moon: [0, -0.5, -0.8],
     };
     this.unit = options.noiseUnit ?? 12;
-    this.adaptive = options.adaptive ?? true;
-    this.cloudScale = options.cloudScale ?? (mob ? 0.36 : 0.48);
-    this.maxScale = Math.max(this.cloudScale, mob ? 0.48 : 0.72);
     this.parallel = gl.getExtension("KHR_parallel_shader_compile");
-    this.hdr = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
 
     this.noise2 = this.makeNoise(gl.TEXTURE_2D, 256, this.unit);
     this.noise3 = this.makeNoise(gl.TEXTURE_3D, 64, this.unit + 1);
-    this.cloudTex = gl.createTexture()!;
-    this.cloudFB = gl.createFramebuffer()!;
 
     this.skyPending = startProgram(gl, FSQ_VS, SKY_FS);
-    this.cloudPending = startProgram(gl, FSQ_VS, cloudFS(mob));
     this.pRain = makeProgram(gl, RAIN_VS, RAIN_FS);
     this.fsqVAO = gl.createVertexArray()!;
 
@@ -423,13 +548,12 @@ export class SkySystem {
     return finishProgram(gl, pending);
   }
 
-  private readyPrograms(): { sky: GLProgram; cloud: GLProgram } | null {
+  private readyProgram(): GLProgram | null {
     if (this.skyPending) { const p = this.poll(this.skyPending); if (p) { this.pSky = p; this.skyPending = null; } }
-    if (this.cloudPending) { const p = this.poll(this.cloudPending); if (p) { this.pCloud = p; this.cloudPending = null; } }
-    return this.pSky && this.pCloud ? { sky: this.pSky, cloud: this.pCloud } : null;
+    return this.pSky;
   }
 
-  get isReady(): boolean { return this.readyPrograms() !== null; }
+  get isReady(): boolean { return this.readyProgram() !== null; }
 
   getRecommendedPixelRatio(): number {
     const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
@@ -469,6 +593,49 @@ export class SkySystem {
     return lerp(1.85, 0.80, smoothstep(-0.1, 0.24, this.state.sun[1])) + morn * 0.10 + eve * 0.16;
   }
 
+  /** Computes physically-based directional, hemisphere, and lightning light parameters + shadow matrix. */
+  getLighting(shadowCenter: Vec3 = [0, 0, 0], shadowExtent = 60): SkyLighting {
+    const s = this.state, [morn, eve] = this.mornEve(), sy = s.sun[1];
+    const m = morn * smoothstep(-0.08, 0.34, sy), e = eve * smoothstep(-0.14, 0.32, sy);
+    const cy = clamp(sy, 0, 1);
+    const am = 1 / (cy + 0.50572 * Math.pow((Math.asin(cy) * 180) / Math.PI + 6.07995, -1.6364));
+    const bm = s.turb * (1 + 0.35 * m + 0.65 * e);
+    const k = smoothstep(-0.045, 0.055, sy) * (1 - 0.84 * s.rain);
+    const ext = [0.049 + bm, 0.119 + bm, 0.244 + bm], warmM = [1.16, 1.02, 0.88], warmE = [1.52, 1.28, 0.88];
+    const sunC: Vec3 = [
+      Math.exp(-ext[0] * am) * lerp(lerp(1, warmM[0], m * 0.55), warmE[0], e * 0.82) * k,
+      Math.exp(-ext[1] * am) * lerp(lerp(1, warmM[1], m * 0.55), warmE[1], e * 0.82) * k,
+      Math.exp(-ext[2] * am) * lerp(lerp(1, warmM[2], m * 0.55), warmE[2], e * 0.82) * k,
+    ];
+    const mk = 0.34 * smoothstep(-0.04, 0.14, s.moon[1]) * (1 - smoothstep(-0.12, 0.04, sy)) * (1 - 0.78 * s.rain);
+    const moonC: Vec3 = [0.58 * mk, 0.74 * mk, mk];
+
+    const isDay = sy > -0.03;
+    const dayF = smoothstep(-0.10, 0.28, sy);
+    const mainDir: Vec3 = isDay ? [...s.sun] : [...s.moon];
+    const mainColor: Vec3 = isDay ? sunC : moonC;
+
+    return {
+      isDay,
+      mainDir,
+      mainColor,
+      mainIntensity: isDay ? lerp(0.8, 3.1, dayF) : 1.4,
+      skyAmbient: [
+        lerp(0.05, 0.32, dayF) * (1 - 0.35 * s.rain),
+        lerp(0.08, 0.48, dayF) * (1 - 0.30 * s.rain),
+        lerp(0.16, 0.74, dayF) * (1 - 0.25 * s.rain),
+      ],
+      groundAmbient: [
+        lerp(0.02, 0.10, dayF),
+        lerp(0.03, 0.12, dayF),
+        lerp(0.02, 0.07, dayF),
+      ],
+      flashColor: [0.68, 0.78, 1.0],
+      flashIntensity: s.flash,
+      lightVP: buildLightVP(mainDir, shadowCenter, shadowExtent, 160),
+    };
+  }
+
   update(dt: number, onLightning?: (distM: number) => void): void {
     const s = this.state, d = Math.min(dt, 0.05);
     if (!s.paused) {
@@ -483,18 +650,6 @@ export class SkySystem {
     if (!s.storm && s.rain < 0.004) s.rain = 0;
     s.flash *= Math.exp(-9 * d);
     if (s.storm && !s.paused && Math.random() < d * 0.14) { s.flash = 0.95; onLightning?.(500 + Math.random() * 1800); }
-    this.adapt(dt);
-  }
-
-  private adapt(dt: number): void {
-    if (!this.adaptive || !this.pSky || dt <= 0 || dt > 0.25) return;
-    this.frameAvg += (dt - this.frameAvg) * 0.05;
-    this.cooldown -= dt;
-    if (this.cooldown > 0) return;
-    let next = this.cloudScale;
-    if (this.frameAvg > 1 / 45) next = Math.max(0.25, next - 0.08);
-    else if (this.frameAvg < 1 / 57) next = Math.min(this.maxScale, next + 0.04);
-    if (next !== this.cloudScale) { this.cloudScale = next; this.cooldown = 2; }
   }
 
   applyAtmosphereUniforms(u: Record<string, WebGLUniformLocation | null>, camPos: Vec3): void {
@@ -522,45 +677,20 @@ export class SkySystem {
     gl.uniform1i(u.uNoise2, this.unit); gl.uniform1i(u.uNoise3, this.unit + 1);
   }
 
-  private resizeCloudTarget(w: number, h: number): void {
-    if (w === this.cloudW && h === this.cloudH) return;
-    const gl = this.gl;
-    this.cloudW = w; this.cloudH = h;
-    gl.activeTexture(gl.TEXTURE0 + this.unit + 2); gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, this.hdr ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, this.hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFB);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.cloudTex, 0);
-    gl.activeTexture(gl.TEXTURE0);
-  }
-
   private setCameraUniforms(u: Record<string, WebGLUniformLocation | null>, cam: CameraBasis): void {
     const gl = this.gl;
     this.applyAtmosphereUniforms(u, cam.pos);
     gl.uniform3fv(u.uFwd, cam.fwd); gl.uniform3fv(u.uRight, cam.right); gl.uniform3fv(u.uUp, cam.up);
     gl.uniform1f(u.uTanHalf, cam.tanHalf); gl.uniform1f(u.uAspect, cam.aspect);
-    gl.uniform1f(u.uLDR, this.hdr ? 0 : 1);
   }
 
   renderSky(cam: CameraBasis): void {
-    const gl = this.gl, ready = this.readyPrograms();
-    if (!ready) { gl.clearBufferfv(gl.COLOR, 0, [0.35, 0.52, 0.75, 1]); return; }
+    const gl = this.gl, prog = this.readyProgram();
+    if (!prog) { gl.clearBufferfv(gl.COLOR, 0, [0.35, 0.52, 0.75, 1]); return; }
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     gl.bindVertexArray(this.fsqVAO);
-
-    const vp = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    const target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    this.resizeCloudTarget(Math.max(1, Math.round(vp[2] * this.cloudScale)), Math.max(1, Math.round(vp[3] * this.cloudScale)));
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFB); gl.viewport(0, 0, this.cloudW, this.cloudH);
-    gl.useProgram(ready.cloud.p); this.setCameraUniforms(ready.cloud.u, cam);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(vp[0], vp[1], vp[2], vp[3]);
-    gl.useProgram(ready.sky.p); this.setCameraUniforms(ready.sky.u, cam);
-    gl.activeTexture(gl.TEXTURE0 + this.unit + 2); gl.bindTexture(gl.TEXTURE_2D, this.cloudTex); gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(ready.sky.u.uCloudTex, this.unit + 2);
+    gl.useProgram(prog.p);
+    this.setCameraUniforms(prog.u, cam);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(true);
   }
@@ -586,9 +716,123 @@ export class SkySystem {
 
   dispose(): void {
     const gl = this.gl;
-    for (const x of [this.skyPending, this.cloudPending]) if (x) { gl.deleteShader(x.vs); gl.deleteShader(x.fs); gl.deleteProgram(x.p); }
-    for (const x of [this.pSky, this.pCloud, this.pRain]) if (x) gl.deleteProgram(x.p);
+    if (this.skyPending) { gl.deleteShader(this.skyPending.vs); gl.deleteShader(this.skyPending.fs); gl.deleteProgram(this.skyPending.p); }
+    if (this.pSky) gl.deleteProgram(this.pSky.p);
+    gl.deleteProgram(this.pRain.p);
     gl.deleteVertexArray(this.fsqVAO); gl.deleteVertexArray(this.rainVAO); gl.deleteBuffer(this.rainVB);
-    gl.deleteTexture(this.noise2); gl.deleteTexture(this.noise3); gl.deleteTexture(this.cloudTex); gl.deleteFramebuffer(this.cloudFB);
+    gl.deleteTexture(this.noise2); gl.deleteTexture(this.noise3);
+  }
+}
+
+// ============================================================================
+// WEBGL2 HDR SCENE + POST-PROCESSING RENDERER (ACES + GOD-RAYS + SHADOWS)
+// ============================================================================
+
+export class SkyRenderer {
+  readonly gl: WebGL2RenderingContext;
+  readonly sky: SkySystem;
+  readonly shadows: ShadowMapRenderer;
+  private readonly pPost: GLProgram;
+  private readonly fbo: WebGLFramebuffer;
+  private readonly colorTex: WebGLTexture;
+  private readonly depthRb: WebGLRenderbuffer;
+  private readonly useFloat: boolean;
+  private width = 0;
+  private height = 0;
+
+  constructor(gl: WebGL2RenderingContext, sky: SkySystem, shadowSize?: number) {
+    this.gl = gl;
+    this.sky = sky;
+    this.shadows = new ShadowMapRenderer(gl, shadowSize ?? (sky.isMobile ? 1024 : 2048));
+    this.useFloat = Boolean(gl.getExtension("EXT_color_buffer_float"));
+    this.pPost = makeProgram(gl, FSQ_VS, POST_FS);
+
+    this.fbo = gl.createFramebuffer()!;
+    this.colorTex = gl.createTexture()!;
+    this.depthRb = gl.createRenderbuffer()!;
+  }
+
+  resize(width: number, height: number): void {
+    const w = Math.max(1, width | 0), h = Math.max(1, height | 0);
+    if (w === this.width && h === this.height) return;
+    this.width = w; this.height = h;
+    const gl = this.gl;
+
+    gl.bindTexture(gl.TEXTURE_2D, this.colorTex);
+    gl.texImage2D(
+      gl.TEXTURE_2D, 0,
+      this.useFloat ? gl.RGBA16F : gl.RGBA8,
+      w, h, 0, gl.RGBA,
+      this.useFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+      null
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depthRb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.colorTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthRb);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /** Begins the HDR scene pass (clears depth, renders sky background). */
+  beginScene(cam: CameraBasis): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    this.sky.renderSky(cam);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+  }
+
+  /** Finishes the HDR pass, renders rain, and resolves ACES tone mapping + god-rays to the screen. */
+  endScene(cam: CameraBasis, matVP: Float32Array, godRayStrength = 0.65): void {
+    const gl = this.gl;
+    this.sky.renderRain(cam, matVP);
+
+    // Project sun direction to screen UV for crepuscular god-rays
+    const s = this.sky.state.sun;
+    const fDot = s[0] * cam.fwd[0] + s[1] * cam.fwd[1] + s[2] * cam.fwd[2];
+    const rDot = s[0] * cam.right[0] + s[1] * cam.right[1] + s[2] * cam.right[2];
+    const uDot = s[0] * cam.up[0] + s[1] * cam.up[1] + s[2] * cam.up[2];
+    const sx = fDot > 0.05 ? 0.5 + 0.5 * (rDot / (fDot * cam.tanHalf * cam.aspect)) : 0.5;
+    const sy = fDot > 0.05 ? 0.5 + 0.5 * (uDot / (fDot * cam.tanHalf)) : 0.5;
+    const facingSun = smoothstep(0.1, 0.75, fDot) * smoothstep(-0.04, 0.12, s[1]) * (1 - this.sky.state.rain * 0.85);
+    const lighting = this.sky.getLighting(cam.pos);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+
+    gl.useProgram(this.pPost.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.colorTex);
+    gl.uniform1i(this.pPost.u.uColorTex, 0);
+    gl.uniform2f(this.pPost.u.uSunScreen, sx, sy);
+    gl.uniform3fv(this.pPost.u.uSunCol, lighting.mainColor);
+    gl.uniform1f(this.pPost.u.uExposure, this.sky.getExposure());
+    gl.uniform1f(this.pPost.u.uGodRayStrength, godRayStrength * facingSun);
+    gl.uniform1f(this.pPost.u.uFlash, this.sky.state.flash);
+
+    gl.bindVertexArray(this.sky.fsqVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    this.shadows.dispose();
+    gl.deleteProgram(this.pPost.p);
+    gl.deleteFramebuffer(this.fbo);
+    gl.deleteTexture(this.colorTex);
+    gl.deleteRenderbuffer(this.depthRb);
   }
 }
