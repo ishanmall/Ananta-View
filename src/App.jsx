@@ -23,15 +23,21 @@ if (typeof window !== "undefined") {
 
 const STYLES = `
 *{box-sizing:border-box}
-html,body,#root{margin:0;width:100%;height:100%;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
-.ev-root{position:relative;width:100%;height:100%;overflow:hidden}
-.ev-root canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
+.ev-root{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;background:#071420}
+.ev-root canvas{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .ev-root canvas.aerial{cursor:grab}
 .ev-root canvas.aerial:active{cursor:grabbing}
 .ev-load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 40%,#0d2538,#061019);z-index:20;transition:opacity .45s}
 .ev-load.done{opacity:0;pointer-events:none}
 .ev-bar{width:220px;height:5px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden}
 .ev-bar>i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#4dd0b8,#7cd8ff);transition:width .2s}
+.ev-rotate{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(6,16,25,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:30;text-align:center;padding:24px}
+.ev-rotate.show{display:flex}
+.ev-rotate svg{width:76px;height:76px;stroke:#7cd8ff;fill:none;stroke-width:1.8;animation:evRot 2.2s ease-in-out infinite}
+.ev-rotate p{margin:0;font-size:15px;font-weight:500;letter-spacing:.2px;color:#eef6fa}
+.ev-rotate span{font-size:12px;opacity:.72}
+@keyframes evRot{0%,20%{transform:rotate(0deg)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(0deg)}}
 .ev-joy{position:fixed;left:18px;bottom:86px;width:96px;height:96px;border-radius:50%;background:rgba(6,16,24,.42);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;display:none;z-index:10}
 .ev-joy>i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(77,208,184,.58);border:1px solid rgba(255,255,255,.5);pointer-events:none}
 @media(pointer:coarse),(max-width:900px){.ev-joy{display:block}}
@@ -116,7 +122,6 @@ void main(){
     }
   }
 
-  // Aerial dehaze & foliage vibrance recovery so distant mountain/jungle stay rich green instead of grey
   if(uAerial>0.01&&rawD<0.9996){
     float z=linD(rawD);
     float mask=smoothstep(45.,220.,z)*(1.-smoothstep(1150.,2800.,z))*uAerial;
@@ -164,7 +169,7 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(r));
 export default function App() {
   const refs = {
     root: useRef(null), canvas: useRef(null), ui: useRef(null), info: useRef(null),
-    load: useRef(null), loadTxt: useRef(null), loadBar: useRef(null),
+    load: useRef(null), loadTxt: useRef(null), loadBar: useRef(null), rotate: useRef(null),
     joy: useRef(null), joyKnob: useRef(null),
     hour: useRef(null), wind: useRef(null), clarity: useRef(null), storm: useRef(null),
     walk: useRef(null), aerial: useRef(null), ah: useRef(null), rst: useRef(null)
@@ -172,7 +177,7 @@ export default function App() {
 
   useEffect(() => {
     const canvas = refs.canvas.current, rootEl = refs.root.current, uiEl = refs.ui.current;
-    const joyEl = refs.joy.current, joyKnob = refs.joyKnob.current;
+    const joyEl = refs.joy.current, joyKnob = refs.joyKnob.current, rotEl = refs.rotate.current;
     if (!canvas || !rootEl || !uiEl) return;
 
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, powerPreference: "high-performance" });
@@ -182,7 +187,7 @@ export default function App() {
     }
     gl.getExtension("OES_texture_float_linear");
 
-    const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 768;
+    const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const LAND_N = 768, META_N = 512, LAND_SIZE = 1280, BLV = 4, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
     const disposers = [];
@@ -493,9 +498,24 @@ export default function App() {
       const ambience = new Ambience({ camera: threeCam, trail: trailAdapter, terrain: terrainAdapter, walker, doc: null });
       ambience.setWaterfallPosition({ x: beachPt[0], y: 0.5, z: beachPt[1] }, { x: beachPt[0], y: 2.0, z: beachPt[1] });
 
-      // Audio always ON (auto-unlocks on first user gesture + mobile auto-rotate landscape)
-      let audioStarted = false;
-      const startAudioAndOrientation = () => {
+      // Fullscreen + Mobile Landscape Auto-Fill
+      let audioStarted = false, fsRequested = false;
+      const enterFullscreenAndLock = () => {
+        const el = rootEl || document.documentElement;
+        const reqFS = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (reqFS && !document.fullscreenElement && !document.webkitFullscreenElement) {
+          Promise.resolve(reqFS.call(el)).then(() => {
+            if (isMobile && screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock("landscape").catch(() => {});
+            }
+            setTimeout(resize, 120);
+          }).catch(() => {});
+        } else if (isMobile && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock("landscape").catch(() => {});
+        }
+      };
+
+      const startAudioAndFullscreen = () => {
         if (!audioStarted) {
           audioStarted = true;
           sea.setAudioEnabled(true);
@@ -503,12 +523,13 @@ export default function App() {
           ambience.unlock().catch(() => {});
           ambience.setPaused(false);
         }
-        if (isMobile && screen.orientation && screen.orientation.lock) {
-          screen.orientation.lock("landscape").catch(() => {});
+        if (!fsRequested) {
+          fsRequested = true;
+          enterFullscreenAndLock();
         }
       };
       const gestureEvs = ["pointerdown", "touchstart", "keydown"];
-      gestureEvs.forEach(ev => window.addEventListener(ev, startAudioAndOrientation, { passive: true }));
+      gestureEvs.forEach(ev => window.addEventListener(ev, startAudioAndFullscreen, { passive: true }));
 
       const matVP = new Float32Array(16);
       const tmpVP = new THREE.Matrix4();
@@ -527,15 +548,21 @@ export default function App() {
         matVP.set(tmpVP.elements);
       };
 
-      // Fixed Max Native Resolution on both PC and Mobile + Auto-Rotate resize handling
-      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 1, viewH = 1, avgFps = 60;
+      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 1, viewH = 1, avgFps = 60, resizeTimer = null;
+      const updateRotateOverlay = (w, h) => {
+        if (!rotEl) return;
+        const portrait = isMobile && h > w;
+        rotEl.classList.toggle("show", portrait);
+      };
       const resize = () => {
         const dpr = window.devicePixelRatio || 1;
-        const w = window.visualViewport ? window.visualViewport.width : window.innerWidth;
-        const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        const w = Math.max(1, Math.round(window.visualViewport ? window.visualViewport.width : window.innerWidth));
+        const h = Math.max(1, Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight));
+        updateRotateOverlay(w, h);
         viewW = Math.max(1, Math.floor(w * dpr));
         viewH = Math.max(1, Math.floor(h * dpr));
         canvas.width = viewW; canvas.height = viewH;
+        canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
         threeCam.aspect = w / Math.max(h, 1);
         threeCam.updateProjectionMatrix();
         freeFBO(sceneFBO); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
@@ -544,9 +571,21 @@ export default function App() {
         let bw = viewW, bh = viewH;
         for (let i = 0; i < BLV; i++) { bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1); bloomD.push(makeFBO(bw, bh)); bloomU.push(makeFBO(bw, bh)); }
       };
+      const onOrientationOrFs = () => {
+        resize();
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          resize();
+          if (isMobile && window.innerWidth > window.innerHeight && !document.fullscreenElement) {
+            enterFullscreenAndLock();
+          }
+        }, 180);
+      };
       resize();
       window.addEventListener("resize", resize);
-      window.addEventListener("orientationchange", resize);
+      window.addEventListener("orientationchange", onOrientationOrFs);
+      document.addEventListener("fullscreenchange", onOrientationOrFs);
+      document.addEventListener("webkitfullscreenchange", onOrientationOrFs);
       if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
 
       const st = { autoWalk: false, autoHide: true, aerial: false };
@@ -593,7 +632,6 @@ export default function App() {
       };
       schedHide();
 
-      // Mobile touch joystick & look / Aerial 360° orbit + pinch/wheel zoom
       const joy = { id: null, x: 0, y: 0 };
       let lookPtr = null;
       const setJoy = (cx, cy) => {
@@ -639,7 +677,6 @@ export default function App() {
           const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
           prev.x = e.clientX; prev.y = e.clientY;
           if (orbit.pointers.size === 1) {
-            // Full 360° horizontal orbit + vertical pitch
             orbit.yaw -= dx * 0.0055;
             orbit.pitch = clamp(orbit.pitch + dy * 0.0045, 0.08, 1.46);
           } else if (orbit.pointers.size === 2) {
@@ -724,10 +761,13 @@ export default function App() {
 
       disposers.push(() => {
         clearTimeout(hideTimer);
+        clearTimeout(resizeTimer);
         window.removeEventListener("resize", resize);
-        window.removeEventListener("orientationchange", resize);
+        window.removeEventListener("orientationchange", onOrientationOrFs);
+        document.removeEventListener("fullscreenchange", onOrientationOrFs);
+        document.removeEventListener("webkitfullscreenchange", onOrientationOrFs);
         if (window.visualViewport) window.visualViewport.removeEventListener("resize", resize);
-        gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndOrientation));
+        gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
         wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI));
         uiEl.removeEventListener("input", wakeUI);
         if (joyEl) {
@@ -761,7 +801,6 @@ export default function App() {
 
         if (!sky.state.paused) {
           if (st.aerial) {
-            // Optional WASD / joystick panning around the orbit target
             const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0);
             const panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
             if (panFwd !== 0 || panRight !== 0) {
@@ -792,7 +831,6 @@ export default function App() {
         const pz = st.aerial ? orbit.tz : walker.pos.z;
         const lInf = sampleLand(px, pz), landY = lInf.h;
 
-        // Sea-proximity audio mix: near the sea, suppress birds/insects/forest and boost water
         const seaProx = st.aerial ? 0.85 : 1 - smoothstep(0.5, 14.0, landY);
         ambience.setLayerTrim("birds", lerp(0, -24, seaProx));
         ambience.setLayerTrim("cicada", lerp(0, -22, seaProx));
@@ -887,6 +925,16 @@ export default function App() {
       <div className="ev-load" ref={refs.load}>
         <div ref={refs.loadTxt}>Initializing engine...</div>
         <div className="ev-bar"><i ref={refs.loadBar} /></div>
+      </div>
+      <div className="ev-rotate" ref={refs.rotate}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="20" y="8" width="24" height="48" rx="4" />
+          <line x1="29" y1="49" x2="35" y2="49" strokeLinecap="round" />
+          <path d="M52 24a18 18 0 0 0-8-10" strokeLinecap="round" />
+          <polyline points="44,10 44,15 49,15" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <p>Rotate your phone to landscape</p>
+        <span>Full screen activates automatically</span>
       </div>
       <canvas ref={refs.canvas} />
       <div className="ev-joy" ref={refs.joy}><i ref={refs.joyKnob} /></div>
