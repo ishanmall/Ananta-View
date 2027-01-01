@@ -1,8 +1,8 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import type { ShadowMapRenderer } from '../sky/sky';
 // @ts-ignore Vite raw GLSL import
 import TREE_GLSL from './tree.glsl?raw';
-import * as TB from './tree.js';
+import * as TB from "./tree-helpers.js";
 
 const {
   TWO_PI, clumpNoise, canvasToNormalCanvas, drawLeaf,
@@ -425,3 +425,5 @@ export function dressJungle(trees: TreeSystem, rocks: any, getHeight: (x: number
   rocks.addRock({ kind: 'mossRock', x, y: getHeight(x, z) - 0.15, z, scale: 1.05, yaw: 0.6, moss: 1 });
   rocks.build();
 }
+
+

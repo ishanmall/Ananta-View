@@ -1,6 +1,6 @@
-// @ts-ignore Vite raw GLSL import
+﻿// @ts-ignore Vite raw GLSL import
 import GRASS_GLSL from "./grass.glsl?raw";
-import { parseGrassShaders, getRingSpecs, buildRingData, buildLightMatrix } from "./grass.js";
+import { parseGrassShaders, getRingSpecs, buildRingData, buildLightMatrix } from "./grass-helpers.js";
 
 export interface GrassOptions { isMobile?: boolean; landSize?: number; bladeCount?: number; wind?: number; }
 interface Program { p: WebGLProgram; u: (name: string) => WebGLUniformLocation | null; }
@@ -11,8 +11,8 @@ export class GrassSystem {
   private grassProg: Program; private depthProg: Program;
   private programs: WebGLProgram[] = []; private buffers: WebGLBuffer[] = []; private vaos: WebGLVertexArrayObject[] = [];
   private rings: Ring[] = []; private smSize: number; private shadowTex: WebGLTexture; private shadowFB: WebGLFramebuffer;
-  private lightVP = new Float32Array(16); private shadowOn = 0;
-  private treeSh: WebGLTexture | null = null; private treeVP = new Float32Array(16);
+  private lightVP: Float32Array = new Float32Array(16); private shadowOn = 0;
+  private treeSh: WebGLTexture | null = null; private treeVP: Float32Array = new Float32Array(16);
   private steps = new Float32Array(64); private stepAt = 0; private lastStepX = 1e9; private lastStepZ = 1e9;
   private time = 0; private windSpeed = 6.5;
 
@@ -26,7 +26,7 @@ export class GrassSystem {
     this.depthProg = this.makeProg(vs, depthFs);
 
     const total = opts.bladeCount ?? (isMobile ? 200000 : 520000);
-    this.rings = getRingSpecs(isMobile).map(([frac, tile, fwdOffset, fadeIn, fadeOut, widthMul], idx) => {
+    this.rings = getRingSpecs(isMobile).map(([frac, tile, fwdOffset, fadeIn, fadeOut, widthMul]: number[], idx: number) => {
       const count = Math.max(1000, Math.floor(total * frac));
       return { vao: this.makeRingVAO(count, tile, 1337 + idx * 4999), count, tile, fwdOffset, fadeIn, fadeOut, widthMul };
     });
@@ -166,3 +166,6 @@ export class GrassSystem {
     gl.deleteTexture(this.shadowTex); gl.deleteFramebuffer(this.shadowFB);
   }
 }
+
+
+

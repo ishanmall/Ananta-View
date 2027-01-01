@@ -310,7 +310,7 @@ export class Ambience {
     this.ready = false; this._unlocking = false; this._disposed = false;
     this.fallsBase = { x: 0, y: 0, z: 0 }; this.fallsLip = { x: 0, y: 2, z: 0 };
     this._time = 0; this._ctl = 0; this._rng = makeRng(seed ^ 0xa0d10); this._gesture = makeGesture(seed + 777);
-    this._voices = 0; this._foot = 0; this._boutPos = new Map(); this._layerTrim = {};
+    this._voices = 0; this._foot = 0; this._boutPos = new Map(); this._layerTrim = {}; this._insideHouse = false; this.house = null;
     this.bakeMs = 0; this.deviceMs = 0; this.bytes = 0; this.bakedOffThread = false;
     const prevStep = walker.onStep, prevLand = walker.onLand;
     walker.onStep = (pos, speed) => { if (prevStep) prevStep(pos, speed); this._onFootstep(pos, speed); };
@@ -407,6 +407,29 @@ export class Ambience {
     if (this.ready) { this._placePanner(this._pos.rumble.pan, this.fallsBase); this._placePanner(this._pos.cascade.pan, this.fallsBase); this._placePanner(this._pos.spray.pan, this.fallsLip); }
   }
 
+  setHouse(house) { this.house = house || null; }
+  setInsideHouse(inside) {
+    this._insideHouse = !!inside;
+    if (this.ready && this.master) {
+      const now = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(this._insideHouse ? 0 : this._lv('master'), now, 0.04);
+    }
+  }
+  _checkInsideHouse(x, y, z) {
+    if (this._insideHouse) return true;
+    const h = this.house || this.walker?.house;
+    if (h) {
+      if (typeof h.isInside === 'function') return !!h.isInside(x, y, z);
+      if (typeof h.containsPoint === 'function') return !!h.containsPoint(x, y, z);
+      if (typeof h.isInsideHouse === 'function') return !!h.isInsideHouse(x, y, z);
+    }
+    if (this.walker) {
+      if (typeof this.walker.isInsideHouse === 'function') return !!this.walker.isInsideHouse();
+      if (this.walker.inHouse || this.walker.insideHouse) return true;
+    }
+    return false;
+  }
   setLayerTrim(name, db) { this._layerTrim[name] = db; }
   _lv(name) { return (LV[name] ?? 0.2) * Math.pow(10, (this._layerTrim[name] || 0) / 20); }
 
@@ -414,6 +437,14 @@ export class Ambience {
     if (!this.ready) return;
     this._time += dt; this._ctl += dt; if (this._ctl < CTL_DT) return; this._ctl = 0;
     const ctx = this.ctx, now = ctx.currentTime, time = this._time, t = this.walker.trailT, g = this._gesture, e = this.camera.matrixWorld.elements, lis = ctx.listener;
+    const inside = this._checkInsideHouse(e[12], e[13], e[14]);
+    this.master.gain.setTargetAtTime(inside ? 0 : this._lv('master'), now, 0.04);
+    if (inside) {
+      const ambNow = now - this._t0;
+      while (this._nextBird.time < ambNow + HORIZON) this._nextBird = this._birdSched.next(t);
+      while (this._nextInsect.time < ambNow + HORIZON) this._nextInsect = this._insectSched.next();
+      return;
+    }
     if (lis.positionX) {
       lis.positionX.setTargetAtTime(e[12], now, 0.05); lis.positionY.setTargetAtTime(e[13], now, 0.05); lis.positionZ.setTargetAtTime(e[14], now, 0.05);
       lis.forwardX.setTargetAtTime(-e[8], now, 0.05); lis.forwardY.setTargetAtTime(-e[9], now, 0.05); lis.forwardZ.setTargetAtTime(-e[10], now, 0.05);
@@ -451,7 +482,7 @@ export class Ambience {
   }
 
   _spawnOneShotAt(buf, ev, p, level, ref) {
-    if (this._voices >= MAX_VOICES || !buf || level < 1e-4) return;
+    if (this._insideHouse || this._voices >= MAX_VOICES || !buf || level < 1e-4) return;
     const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), lp = ctx.createBiquadFilter(), pan = ctx.createPanner();
     src.buffer = buf; src.playbackRate.value = ev.rate; g.gain.value = level * ev.gain; lp.type = 'lowpass'; lp.frequency.value = airCut(ev.dist);
     pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = ref; pan.rolloffFactor = 1;
@@ -462,7 +493,7 @@ export class Ambience {
   _wetnessAt(pos) { const q = this.trail.nearest(pos.x, pos.z, this._q); return clamp(this.terrain.evalWet(pos.x, pos.z, this.terrain.height(pos.x, pos.z), q), 0, 1); }
 
   _onFootstep(pos, speed) {
-    if (!this.ready) return;
+    if (!this.ready || this._checkInsideHouse(pos.x, pos.y, pos.z)) return;
     const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
     src.buffer = this.bank[stepKey(this._wetnessAt(pos), (this._rng() * STEP_VARIANTS) | 0)];
     src.playbackRate.value = 0.94 + this._rng() * 0.12;
@@ -472,7 +503,7 @@ export class Ambience {
   }
 
   _onLanding(pos, impact) {
-    if (!this.ready) return;
+    if (!this.ready || this._checkInsideHouse(pos.x, pos.y, pos.z)) return;
     const ctx = this.ctx, hard = clamp(impact / JUMP_SPEED, 0, 1.6), src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
     src.buffer = this.bank[landKey(this._wetnessAt(pos), (this._rng() * LAND_VARIANTS) | 0)];
     src.playbackRate.value = (1.03 - 0.10 * clamp(hard, 0, 1)) * (0.98 + this._rng() * 0.04);

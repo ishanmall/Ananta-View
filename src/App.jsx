@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { SkySystem, ShadowMapRenderer, FSQ_VS, makeProgram, clamp, lerp, smoothstep } from "./sky/sky.ts";
 import { SeaSystem } from "./sea/sea.ts";
@@ -6,6 +6,7 @@ import { SandSystem } from "./sand/sand.ts";
 import { RockSystem } from "./rock/rock.ts";
 import { GrassSystem } from "./grass/grass.ts";
 import { TreeSystem, dressJungle, jungleCanPlace } from "./tree/tree.ts";
+import { HouseSystem } from "./house/house.ts";
 import { Walker, CollisionWorld } from "./player";
 import { Ambience } from "./audio";
 
@@ -38,6 +39,12 @@ html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;backgr
 .ev-rotate p{margin:0;font-size:15px;font-weight:500;letter-spacing:.2px;color:#eef6fa}
 .ev-rotate span{font-size:12px;opacity:.72}
 @keyframes evRot{0%,20%{transform:rotate(0deg)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(0deg)}}
+.ev-map-wrap.open{top:50%;left:50%;transform:translate(-50%,-50%);width:min(78vw,78vh,460px);height:min(78vw,78vh,460px);z-index:26;border-color:rgba(77,208,184,.85)}
+.ev-map-wrap.open .ev-map-tag{bottom:-24px;font-size:12px}
+.ev-map-bar{position:fixed;top:182px;left:16px;display:flex;gap:6px;z-index:16}
+.ev-map-bar.open-bar{top:auto;bottom:76px;left:50%;transform:translateX(-50%);z-index:27}
+.ev-map-bar button{font:inherit;font-size:11.5px;color:#eef6fa;background:rgba(16,22,20,.84);border:1px solid rgba(255,255,255,.22);border-radius:7px;padding:4px 10px;cursor:pointer;backdrop-filter:blur(8px)}
+.ev-map-bar button.active{background:rgba(77,208,184,.35);border-color:#4dd0b8}
 .ev-map-wrap{position:fixed;top:16px;left:16px;width:158px;height:158px;border-radius:50%;padding:3px;background:rgba(8,14,18,.82);border:2.5px solid rgba(255,255,255,.32);box-shadow:0 8px 28px rgba(0,0,0,.6),inset 0 0 14px rgba(0,0,0,.65);z-index:14;cursor:pointer;touch-action:manipulation;transition:transform .15s,border-color .2s}
 .ev-map-wrap:hover{border-color:rgba(124,216,255,.7)}
 .ev-map-wrap:active{transform:scale(.97)}
@@ -46,18 +53,23 @@ html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;backgr
 .ev-joy{position:fixed;left:18px;bottom:86px;width:96px;height:96px;border-radius:50%;background:rgba(6,16,24,.42);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;display:none;z-index:10}
 .ev-joy>i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(77,208,184,.58);border:1px solid rgba(255,255,255,.5);pointer-events:none}
 @media(pointer:coarse),(max-width:900px){.ev-joy{display:block}}
-.ev-ui{position:fixed;left:12px;right:12px;bottom:10px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 14px;background:rgba(16,22,20,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.15);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.45);text-shadow:0 1px 2px #000;transition:opacity .35s,transform .35s;z-index:12}
-.ev-ui.ui-hidden{opacity:0;pointer-events:none;transform:translateY(14px)}
-.ev-ui button{font:inherit;color:#eef6fa;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.20);border-radius:7px;padding:5px 11px;cursor:pointer;transition:background .15s,border-color .15s}
+.ev-menu-btn{position:fixed;top:16px;right:16px;width:42px;height:42px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(12,20,26,.82);border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 20px rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer;z-index:24;transition:background .15s,border-color .15s,transform .15s}
+.ev-menu-btn:hover{background:rgba(24,38,48,.92);border-color:rgba(124,216,255,.6)}
+.ev-menu-btn:active{transform:scale(.95)}
+.ev-menu-btn i{display:block;width:18px;height:2px;border-radius:2px;background:#eef6fa}
+.ev-ui{position:fixed;top:66px;right:16px;width:258px;max-height:calc(100vh - 84px);overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:rgba(12,20,26,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.16);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.55);text-shadow:0 1px 2px #000;opacity:0;pointer-events:none;transform:translateY(-8px) scale(.97);transition:opacity .2s,transform .2s;z-index:23}
+.ev-ui.open{opacity:1;pointer-events:auto;transform:translateY(0) scale(1)}
+.ev-ui .ev-row{display:flex;flex-wrap:wrap;gap:6px}
+.ev-ui button{font:inherit;flex:1 1 auto;color:#eef6fa;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.20);border-radius:7px;padding:6px 9px;cursor:pointer;transition:background .15s,border-color .15s}
 .ev-ui button:hover{background:rgba(255,255,255,.22)}
 .ev-ui button:active{transform:translateY(1px)}
 .ev-ui .rst{background:rgba(138,48,40,.78);border-color:rgba(220,105,95,.55)}
 .ev-ui .rst:hover{background:rgba(220,74,62,.56)}
 .ev-ui .ah.active{background:rgba(31,95,117,.75);border-color:rgba(73,167,196,.85)}
-.ev-ui label{display:flex;gap:5px;align-items:center;white-space:nowrap}
-.ev-ui input[type=range]{width:64px;accent-color:#4dd0b8}
+.ev-ui label{display:flex;justify-content:space-between;gap:8px;align-items:center;white-space:nowrap}
+.ev-ui input[type=range]{width:132px;accent-color:#4dd0b8}
 .ev-ui input[type=checkbox]{accent-color:#4dd0b8}
-.ev-info{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.92;font-size:11.5px}
+.ev-info{font-variant-numeric:tabular-nums;opacity:.85;font-size:11px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);text-align:center}
 @media(max-width:760px),(max-height:500px){.ev-map-wrap{top:10px;left:10px;width:116px;height:116px}.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:94px;width:84px;height:84px}}
 `;
 
@@ -191,10 +203,10 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(r));
 
 export default function App() {
   const refs = {
-    root: useRef(null), canvas: useRef(null), ui: useRef(null), info: useRef(null),
-    load: useRef(null), loadTxt: useRef(null), loadBar: useRef(null), rotate: useRef(null),
+    root: useRef(null), canvas: useRef(null), ui: useRef(null), menuBtn: useRef(null), info: useRef(null),
+    load: useRef(null), prompt: useRef(null), toast: useRef(null), loadTxt: useRef(null), loadBar: useRef(null), rotate: useRef(null),
     joy: useRef(null), joyKnob: useRef(null),
-    mapWrap: useRef(null), mapCanvas: useRef(null), mapTag: useRef(null),
+    mapWrap: useRef(null), mapCanvas: useRef(null), mapTag: useRef(null), mapBar: useRef(null), mapOpenBtn: useRef(null), teleBtn: useRef(null),
     hour: useRef(null), wind: useRef(null), clarity: useRef(null), storm: useRef(null),
     walk: useRef(null), aerial: useRef(null), ah: useRef(null), rst: useRef(null)
   };
@@ -212,7 +224,8 @@ export default function App() {
     }
     gl.getExtension("OES_texture_float_linear");
 
-    const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    const isMobile = false;
     const LAND_N = 768, META_N = 512, LAND_SIZE = 1280, BLV = 4, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
     const disposers = [];
@@ -319,12 +332,29 @@ export default function App() {
         const inv2 = 1 / (2 * (LAND_SIZE / LAND_N));
         let peakH = -999, peakX = 0, peakZ = 0;
         for (let y = 0; y < LAND_N; y++) {
-          const ym = Math.max(y - 1, 0) * LAND_N, yc = y * LAND_N, yp = Math.min(y + 1, LAND_N - 1) * LAND_N;
+          const yc = y * LAND_N, wz = ((y + 0.5) / LAND_N) * LAND_SIZE - half;
+          for (let x = 0; x < LAND_N; x++) {
+            const h = landH[yc + x];
+            if (h > peakH) { peakH = h; peakX = ((x + 0.5) / LAND_N) * LAND_SIZE - half; peakZ = wz; }
+          }
+        }
+        const houseY = peakH - 0.5;
+        for (let y = 0; y < LAND_N; y++) {
           const wz = ((y + 0.5) / LAND_N) * LAND_SIZE - half;
           for (let x = 0; x < LAND_N; x++) {
-            const i = yc + x, h = landH[i];
-            if (h > peakH) { peakH = h; peakX = ((x + 0.5) / LAND_N) * LAND_SIZE - half; peakZ = wz; }
-            landPack[4 * i] = h;
+            const wx = ((x + 0.5) / LAND_N) * LAND_SIZE - half;
+            const d = Math.hypot(wx - peakX, wz - peakZ);
+            if (d < 30) {
+              const t = smoothstep(14.5, 30, d);
+              landH[y * LAND_N + x] = lerp(houseY, landH[y * LAND_N + x], t);
+            }
+          }
+        }
+        for (let y = 0; y < LAND_N; y++) {
+          const ym = Math.max(y - 1, 0) * LAND_N, yc = y * LAND_N, yp = Math.min(y + 1, LAND_N - 1) * LAND_N;
+          for (let x = 0; x < LAND_N; x++) {
+            const i = yc + x;
+            landPack[4 * i] = landH[i];
             landPack[4 * i + 1] = (landH[yc + Math.min(x + 1, LAND_N - 1)] - landH[yc + Math.max(x - 1, 0)]) * inv2;
             landPack[4 * i + 2] = (landH[yp + x] - landH[ym + x]) * inv2;
             landPack[4 * i + 3] = beachTop[i];
@@ -413,7 +443,7 @@ export default function App() {
         let rc = 0;
         for (let i = 0; i < rockMax * 16 && rc < rockMax; i++) {
           const wx = (rand() - 0.5) * 780, wz = (rand() - 0.5) * 880;
-          if (Math.hypot(wx - SPOT_X, wz - SPOT_Z) < 10) continue;
+          if (Math.hypot(wx - SPOT_X, wz - SPOT_Z) < 10 || Math.hypot(wx - peakX, wz - peakZ) < 22) continue;
           const inf = sampleLand(wx, wz);
           if (inf.h > -1.3 && inf.h < inf.beachTop + 0.55) {
             const kind = rand() < 0.58 ? "coastal" : "basalt", sc = lerp(0.85, 2.5, Math.pow(rand(), 1.35)), sy = sc * lerp(0.68, 1.15, rand());
@@ -464,7 +494,7 @@ export default function App() {
           ktx2Url: "/textures/jungle.ktx2",
           getHeight: sampleH,
           canPlace: (x, z, kind) => {
-            if (Math.hypot(x - SPOT_X, z - SPOT_Z) < 8.5 || !jCheck(x, z)) return false;
+            if (Math.hypot(x - SPOT_X, z - SPOT_Z) < 8.5 || Math.hypot(x - peakX, z - peakZ) < 22 || !jCheck(x, z)) return false;
             const inf = sampleLand(x, z);
             if (kind === "palm") return inf.h > inf.beachTop - 0.35 && inf.h < inf.beachTop + 16 && inf.slope < 0.85;
             if (kind === "mountainCanopy") return inf.h > 7.0 && inf.slope < 1.55;
@@ -480,6 +510,8 @@ export default function App() {
         });
         dressJungle(trees, rocks, sampleH, jOx, jOz, isMobile);
 
+        const house = new HouseSystem(gl, sky, { x: peakX, y: houseY, z: peakZ });
+        paintMeta(peakX, peakZ, 15.0, 1, 1.0);
         gl.bindTexture(gl.TEXTURE_2D, metaTex);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, META_N, META_N, gl.RGBA, gl.UNSIGNED_BYTE, metaData);
 
@@ -530,10 +562,87 @@ export default function App() {
         };
         syncMapSize();
 
+        let mapOpen = false, teleMode = false;
+        const syncMapUI = () => {
+          if (mapWrap) mapWrap.classList.toggle("open", mapOpen);
+          if (refs.mapBar.current) refs.mapBar.current.classList.toggle("open-bar", mapOpen);
+          if (refs.mapOpenBtn.current) refs.mapOpenBtn.current.textContent = mapOpen ? "Close Map" : "Open Map";
+          if (refs.teleBtn.current) {
+            refs.teleBtn.current.classList.toggle("active", teleMode);
+            refs.teleBtn.current.textContent = teleMode ? "Tap to Respawn" : "Teleport";
+          }
+          lastMapT = 0;
+          syncMapSize();
+        };
+        const teleportToWorld = (wx, wz) => {
+          const cx = clamp(wx, -LAND_SIZE * 0.44, LAND_SIZE * 0.44);
+          const cz = clamp(wz, -LAND_SIZE * 0.44, LAND_SIZE * 0.44);
+          const groundH = sampleH(cx, cz);
+          const hy = typeof house !== "undefined" && house ? house.getFloorY(cx, cz, groundH) : null;
+          const baseY = hy !== null ? hy : Math.max(groundH, 0.25);
+          teleMode = false;
+          mapOpen = false;
+          setAerial(false);
+          syncMapUI();
+          const eyeH = walker.eyeHeight ?? 1.66;
+          walker.pos.set(cx, baseY + eyeH, cz);
+          walker.vel.set(0, 0, 0);
+          walker.verticalVelocity = 0;
+          walker.grounded = true;
+          walker.jumpState = "grounded";
+          threeCam.position.set(cx, baseY + eyeH, cz);
+          const msg = `Respawned at (${cx.toFixed(0)}, ${cz.toFixed(0)})`;
+          if (refs.info.current) refs.info.current.textContent = msg;
+          if (typeof showToast === "function") showToast(msg);
+        };
+        const raycastGroundFromScreen = (clientX, clientY) => {
+          const rect = canvas.getBoundingClientRect();
+          const ndcX = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+          const ndcY = -((clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
+          threeCam.updateMatrixWorld(true);
+          const ro = threeCam.position.clone();
+          const rd = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(threeCam).sub(ro).normalize();
+          let prevT = 4;
+          for (let t = 6; t <= 1800; t += 4) {
+            const px = ro.x + rd.x * t, py = ro.y + rd.y * t, pz = ro.z + rd.z * t;
+            const hy = house ? house.getFloorY(px, pz, py) : null;
+            const sy = hy !== null ? hy : Math.max(sampleH(px, pz), 0.05);
+            if (py <= sy) {
+              let lo = prevT, hi = t;
+              for (let k = 0; k < 6; k++) {
+                const mid = (lo + hi) * 0.5;
+                const mx = ro.x + rd.x * mid, my = ro.y + rd.y * mid, mz = ro.z + rd.z * mid;
+                const mhy = house ? house.getFloorY(mx, mz, my) : null;
+                const msy = mhy !== null ? mhy : Math.max(sampleH(mx, mz), 0.05);
+                if (my <= msy) hi = mid; else lo = mid;
+              }
+              return { x: ro.x + rd.x * hi, z: ro.z + rd.z * hi };
+            }
+            prevT = t;
+          }
+          return null;
+        };
         const onMapClick = e => {
-          e.stopPropagation(); mapZoomMode = 1 - mapZoomMode; lastMapT = 0;
+          e.stopPropagation();
+          mapZoomMode = 1 - mapZoomMode; lastMapT = 0;
           if (refs.mapTag.current) refs.mapTag.current.textContent = mapZoomMode === 0 ? "Radar" : "Island";
         };
+        const onMapOpenBtn = e => { e.stopPropagation(); mapOpen = !mapOpen; syncMapUI(); };
+        const onTeleBtn = e => {
+          e.stopPropagation();
+          teleMode = !teleMode;
+          mapOpen = false;
+          setAerial(teleMode);
+          syncMapUI();
+          if (teleMode && typeof showToast === "function") showToast("Tap anywhere on the island to respawn there");
+        };
+        const onMapKey = e => {
+          if (e.code === "KeyM") { mapOpen = !mapOpen; syncMapUI(); }
+          else if (e.code === "Escape" && (mapOpen || teleMode)) { mapOpen = false; teleMode = false; setAerial(false); syncMapUI(); }
+        };
+        if (refs.mapOpenBtn.current) refs.mapOpenBtn.current.addEventListener("click", onMapOpenBtn);
+        if (refs.teleBtn.current) refs.teleBtn.current.addEventListener("click", onTeleBtn);
+        window.addEventListener("keydown", onMapKey);
         if (mapWrap) mapWrap.addEventListener("click", onMapClick);
 
         const drawMinimap = (wx, wz, heading, now) => {
@@ -544,6 +653,25 @@ export default function App() {
           mapCtx.save(); mapCtx.clearRect(0, 0, sz, sz); mapCtx.beginPath(); mapCtx.arc(r, r, r - 1, 0, Math.PI * 2); mapCtx.clip();
           mapCtx.fillStyle = "#081a2e"; mapCtx.fillRect(0, 0, sz, sz);
           mapCtx.save(); mapCtx.translate(r, r); mapCtx.rotate(-heading); mapCtx.scale(zoom, zoom); mapCtx.translate(-mx, -mz); mapCtx.drawImage(mapBase, 0, 0);
+          // Villa Lumina minimap marker (house + balcony + pool)
+          {
+            const hx0 = ((peakX - 6.2) / LAND_SIZE + 0.5) * MAP_RES;
+            const hz0 = ((peakZ - 5.2) / LAND_SIZE + 0.5) * MAP_RES;
+            const hw = (12.4 / LAND_SIZE) * MAP_RES;
+            const hh = (10.4 / LAND_SIZE) * MAP_RES;
+            mapCtx.fillStyle = "rgba(244,241,234,0.92)";
+            mapCtx.strokeStyle = "#16242e";
+            mapCtx.lineWidth = Math.max(1.2, 1.4 / zoom);
+            mapCtx.fillRect(hx0, hz0, hw, hh);
+            mapCtx.strokeRect(hx0, hz0, hw, hh);
+            const bx0 = ((peakX - 5.8) / LAND_SIZE + 0.5) * MAP_RES;
+            const bz0 = ((peakZ + 5.0) / LAND_SIZE + 0.5) * MAP_RES;
+            mapCtx.fillRect(bx0, bz0, (6.0 / LAND_SIZE) * MAP_RES, (2.3 / LAND_SIZE) * MAP_RES);
+            const px0 = ((peakX + 7.3) / LAND_SIZE + 0.5) * MAP_RES;
+            const pz0 = ((peakZ - 2.8) / LAND_SIZE + 0.5) * MAP_RES;
+            mapCtx.fillStyle = "rgba(28,167,216,0.92)";
+            mapCtx.fillRect(px0, pz0, (4.2 / LAND_SIZE) * MAP_RES, (6.2 / LAND_SIZE) * MAP_RES);
+          }
           for (const p of mapPois) {
             const pxm = (p.x / LAND_SIZE + 0.5) * MAP_RES, pzm = (p.z / LAND_SIZE + 0.5) * MAP_RES;
             mapCtx.save(); mapCtx.translate(pxm, pzm); mapCtx.rotate(heading); mapCtx.scale(1 / zoom, 1 / zoom);
@@ -587,8 +715,32 @@ export default function App() {
         };
 
         const walker = new Walker(threeCam, terrainAdapter, trailAdapter, collision);
+        let toastTimer = null;
+        const showToast = msg => {
+          const el = refs.toast.current;
+          if (!el) return;
+          el.textContent = msg;
+          el.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+        };
+        walker.setHouse(house, {
+          onHover: hit => {
+            const el = refs.prompt.current;
+            if (!el) return;
+            if (hit && !st.aerial) {
+              el.innerHTML = '<span class="ev-key">E</span><span>' + hit.label.replace(/\s*[?-]\s*\[E\]\s*(?:\/\s*Click\s*)?to\s*/i, ': ') + '</span>';
+              el.classList.add("show");
+            } else {
+              el.classList.remove("show");
+            }
+          },
+          onToast: showToast
+        });
         walker.attach(canvas);
-        if (isMobile) walker.pointerLock = false;
+        const onPromptClick = e => { e.stopPropagation(); walker.interactHouse(); };
+        if (refs.prompt.current) refs.prompt.current.addEventListener("pointerdown", onPromptClick);
+        if (isTouch) walker.pointerLock = false;
         walker.placeAt(0.0);
 
         const ambience = new Ambience({ camera: threeCam, trail: trailAdapter, terrain: terrainAdapter, walker, doc: null });
@@ -632,8 +784,8 @@ export default function App() {
           const rect = rootEl.getBoundingClientRect();
           const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
           const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
-          updateRotateOverlay(w, h); syncMapSize();
-          const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.15 : 1.5);
+          if (rotEl) rotEl.classList.toggle("show", isTouch && h > w); syncMapSize();
+          const dpr = Math.max(1, window.devicePixelRatio || 1);
           const nw = Math.max(1, Math.floor(w * dpr)), nh = Math.max(1, Math.floor(h * dpr));
           if (!force && sceneFBO && nw === viewW && nh === viewH) return;
           viewW = nw; viewH = nh; canvas.width = viewW; canvas.height = viewH;
@@ -668,31 +820,49 @@ export default function App() {
         if (window.visualViewport) window.visualViewport.addEventListener("resize", scheduleResize);
 
         const st = { autoWalk: false, autoHide: true, aerial: false };
-        const orbit = { yaw: 0.68, pitch: 0.42, dist: 380, tx: 0, ty: 18, tz: 10, pointers: new Map(), pinchDist: 0 };
-        const resetOrbit = () => { orbit.yaw = 0.68; orbit.pitch = 0.42; orbit.dist = 380; orbit.tx = 0; orbit.ty = 18; orbit.tz = 10; orbit.pointers.clear(); orbit.pinchDist = 0; };
+        const orbit = { yaw: 0.42, pitch: 0.34, dist: 46, tx: peakX, ty: houseY + 4.5, tz: peakZ + 1.5, pointers: new Map(), pinchDist: 0 };
+        const resetOrbit = () => { orbit.yaw = 0.42; orbit.pitch = 0.34; orbit.dist = 46; orbit.tx = peakX; orbit.ty = houseY + 4.5; orbit.tz = peakZ + 1.5; orbit.pointers.clear(); orbit.pinchDist = 0; };
 
         let hideTimer = null;
-        const schedHide = () => { clearTimeout(hideTimer); if (st.autoHide) hideTimer = setTimeout(() => { if (st.autoHide) uiEl.classList.add("ui-hidden"); }, 3000); };
-        const wakeUI = e => { if (e && e.type === "keydown" && (e.repeat || /^(Key[WASD]|Shift|Space|Arrow)/.test(e.code))) return; uiEl.classList.remove("ui-hidden"); schedHide(); };
-        const wakeEvs = ["pointerdown", "touchstart", "pointermove", "wheel", "keydown"];
-        wakeEvs.forEach(ev => window.addEventListener(ev, wakeUI, { passive: true }));
+        const schedHide = () => {
+          clearTimeout(hideTimer);
+          if (st.autoHide) hideTimer = setTimeout(() => { if (st.autoHide) uiEl.classList.remove("open"); }, 3000);
+        };
+        const toggleMenu = e => {
+          if (e) e.stopPropagation();
+          uiEl.classList.toggle("open");
+          if (uiEl.classList.contains("open")) schedHide();
+        };
+        if (refs.menuBtn.current) refs.menuBtn.current.onclick = toggleMenu;
+        const wakeUI = () => { if (uiEl.classList.contains("open")) schedHide(); };
+        const wakeEvs = [];
         uiEl.addEventListener("input", wakeUI);
 
         const setAerial = on => {
           st.aerial = on; canvas.classList.toggle("aerial", on);
-          refs.aerial.current.textContent = on ? "Aerial: On" : "Aerial: Off";
+          refs.aerial.current.textContent = "Aerial";
           refs.aerial.current.classList.toggle("active", on);
           orbit.pointers.clear(); orbit.pinchDist = 0;
-          if (on) { if (document.pointerLockElement) document.exitPointerLock(); walker.pointerLock = false; }
-          else if (!isMobile) walker.pointerLock = true;
+          if (on) {
+            if (document.pointerLockElement) document.exitPointerLock();
+            walker.pointerLock = false;
+            const nearHouse = Math.hypot(cam.pos[0] - peakX, cam.pos[2] - peakZ) < 65;
+            orbit.tx = nearHouse ? peakX : cam.pos[0];
+            orbit.tz = nearHouse ? peakZ + 1.5 : cam.pos[2];
+            orbit.ty = nearHouse ? houseY + 4.5 : Math.max(sampleH(orbit.tx, orbit.tz) + 10, 16);
+            orbit.dist = nearHouse ? 46 : 160;
+          } else if (!isMobile) walker.pointerLock = true;
         };
         refs.aerial.current.onclick = () => setAerial(!st.aerial);
-        refs.ah.current.onclick = () => {
-          st.autoHide = !st.autoHide; refs.ah.current.textContent = st.autoHide ? "Auto Hide: On" : "Auto Hide: Off";
+        if (refs.ah.current) {
+          refs.ah.current.textContent = "Auto Hide";
           refs.ah.current.classList.toggle("active", st.autoHide);
-          if (st.autoHide) schedHide(); else { clearTimeout(hideTimer); uiEl.classList.remove("ui-hidden"); }
-        };
-        schedHide();
+          refs.ah.current.onclick = () => {
+            st.autoHide = !st.autoHide;
+            refs.ah.current.classList.toggle("active", st.autoHide);
+            if (st.autoHide) schedHide(); else clearTimeout(hideTimer);
+          };
+        }
 
         const joy = { id: null, x: 0, y: 0 }, lookKeys = { up: false, down: false, left: false, right: false };
         let lookPtr = null;
@@ -716,7 +886,7 @@ export default function App() {
         const onCanvasDown = e => {
           if (st.aerial) {
             try { canvas.setPointerCapture(e.pointerId); } catch {}
-            orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false });
             if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()]; orbit.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); }
             return;
           }
@@ -725,7 +895,7 @@ export default function App() {
         const onCanvasMove = e => {
           if (st.aerial) {
             const prev = orbit.pointers.get(e.pointerId); if (!prev) return;
-            const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY;
+            const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY; if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 8) prev.moved = true;
             if (orbit.pointers.size === 1) { orbit.yaw -= dx * 0.0055; orbit.pitch = clamp(orbit.pitch + dy * 0.0048, -0.65, 1.48); }
             else if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()], d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (orbit.pinchDist > 1) orbit.dist = clamp(orbit.dist * (orbit.pinchDist / Math.max(d, 1)), 65, 1150); orbit.pinchDist = d; }
             return;
@@ -737,7 +907,16 @@ export default function App() {
         };
         const onCanvasUp = e => {
           try { if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
-          if (orbit.pointers.has(e.pointerId)) { orbit.pointers.delete(e.pointerId); orbit.pinchDist = 0; }
+          if (orbit.pointers.has(e.pointerId)) {
+            const pt = orbit.pointers.get(e.pointerId);
+            const wasSingleTap = orbit.pointers.size === 1 && pt && !pt.moved;
+            orbit.pointers.delete(e.pointerId);
+            orbit.pinchDist = 0;
+            if (teleMode && st.aerial && wasSingleTap) {
+              const hit = raycastGroundFromScreen(e.clientX, e.clientY);
+              if (hit) teleportToWorld(hit.x, hit.z);
+            }
+          }
           if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null;
         };
         const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 65, 1150); };
@@ -793,7 +972,7 @@ export default function App() {
           [pBDown, pBUp, pComp].forEach(p => gl.deleteProgram(p.p));
           gl.deleteVertexArray(fsqVAO); gl.deleteTexture(landTex); gl.deleteTexture(metaTex);
           freeFBO(sceneFBO); freeMS(); treeShadows.dispose(); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
-          trees.dispose(); grass.dispose(); rocks.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
+          house.dispose(); trees.dispose(); grass.dispose(); rocks.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
         });
 
         let lastT = performance.now(), hudT = 0, frameIdx = 0;
@@ -816,21 +995,19 @@ export default function App() {
             if (st.aerial) {
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
               if (panFwd !== 0 || panRight !== 0) { const spd = orbit.dist * 0.42 * dt, sY = Math.sin(orbit.yaw), cY = Math.cos(orbit.yaw); orbit.tx = clamp(orbit.tx + (-sY * panFwd + cY * panRight) * spd, -460, 460); orbit.tz = clamp(orbit.tz + (-cY * panFwd - sY * panRight) * spd, -460, 460); }
-              orbit.ty = lerp(orbit.ty, Math.max(sampleH(orbit.tx, orbit.tz) + 10, 16), Math.min(1, dt * 4));
-              const cosP = Math.cos(orbit.pitch), sinP = Math.sin(orbit.pitch), cx = orbit.tx + Math.sin(orbit.yaw) * cosP * orbit.dist, cz = orbit.tz + Math.cos(orbit.yaw) * cosP * orbit.dist;
-              const cy = Math.max(orbit.ty + sinP * orbit.dist, Math.max(sampleH(cx, cz), 0) + 6);
+              const nearHouse = Math.hypot(orbit.tx - peakX, orbit.tz - peakZ) < 28;
+              const baseTy = nearHouse ? houseY + 4.2 : Math.max(sampleH(orbit.tx, orbit.tz) + 10, 16);
+              orbit.ty = lerp(orbit.ty, baseTy, Math.min(1, dt * 5));
+              const cosP = Math.cos(orbit.pitch), sinP = Math.sin(orbit.pitch);
+              const cx = orbit.tx + Math.sin(orbit.yaw) * cosP * orbit.dist;
+              const cz = orbit.tz + Math.cos(orbit.yaw) * cosP * orbit.dist;
+              const cy = Math.max(orbit.ty + sinP * orbit.dist, Math.max(sampleH(cx, cz), 0) + 3.5);
               threeCam.position.set(cx, cy, cz);
-              threeCam.lookAt(orbit.tx, orbit.ty + (orbit.pitch < 0 ? Math.sin(-orbit.pitch) * orbit.dist * 1.25 : 0), orbit.tz);
+              threeCam.lookAt(orbit.tx, orbit.ty, orbit.tz);
             } else {
               if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = true; }
               walker.pitch = clamp(walker.pitch, -1.48, 1.48);
               walker.update(dt);
-              const eyeH = walker.eyeHeight ?? 1.66;
-              threeCam.position.set(walker.pos.x, terrainAdapter.height(walker.pos.x, walker.pos.z) + eyeH, walker.pos.z);
-              threeCam.rotation.order = "YXZ";
-              threeCam.rotation.set(walker.pitch, walker.yaw, 0);
-              walker._camYaw = walker.yaw;
-              walker._camPitch = walker.pitch;
             }
           }
           syncCamera();
@@ -845,7 +1022,7 @@ export default function App() {
           ambience.update(dt);
 
           if (!st.aerial) { const isRun = walker.runBlend > 0.35 || st.autoWalk; sand.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun); grass.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun); }
-          sea.update(dt, landY); sand.update(dt, px, pz, landTex); grass.update(dt, landY, lInf.beachTop); trees.update(dt);
+          sea.update(dt, landY); sand.update(dt, px, pz, landTex); grass.update(dt, landY, lInf.beachTop); trees.update(dt); house.update(dt);
 
           if (now - hudT > 220) {
             hudT = now;
@@ -859,7 +1036,7 @@ export default function App() {
             if (activeTreeShadows) {
               const shCenter = st.aerial ? [orbit.tx, 10, orbit.tz] : [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20];
               treeShadows.begin(Ldir, shCenter, st.aerial ? 260 : 54, st.aerial ? 420 : 160);
-              trees.renderDepth(treeShadows.lightVP); rocks.renderDepth?.(treeShadows.lightVP); treeShadows.end();
+              trees.renderDepth(treeShadows.lightVP); rocks.renderDepth?.(treeShadows.lightVP); house.renderDepth(treeShadows.lightVP); treeShadows.end();
               grass.setTreeShadow(treeShadows.tex, treeShadows.lightVP);
             } else grass.setTreeShadow(null, treeShadows.lightVP);
           }
@@ -873,8 +1050,9 @@ export default function App() {
           sky.renderSky(cam);
           sand.renderTerrain(cam, matVP, ctr, landTex, metaTex, activeTreeShadows);
           rocks.render(cam, matVP, activeTreeShadows);
-          trees.render(cam, matVP, activeTreeShadows);
-          grass.render(cam, matVP, landTex, metaTex);
+          trees.render(cam, matVP, activeTreeShadows); house.render(cam, matVP, activeTreeShadows);
+          const grassCam = st.aerial ? { ...cam, pos: [orbit.tx, Math.max(sampleH(orbit.tx, orbit.tz), 0) + 12, orbit.tz], fwd: [0, 0, -1] } : cam;
+          grass.render(grassCam, matVP, landTex, metaTex);
           sand.renderParticles(cam, matVP, ctr, landTex, sceneFBO.h);
           sea.render(cam, matVP, ctr, landTex);
           sky.renderRain(cam, matVP);
@@ -931,15 +1109,30 @@ export default function App() {
         <p>Rotate your phone to landscape</p><span>Full screen activates automatically</span>
       </div>
       <canvas className="ev-gl" ref={refs.canvas} />
-      <div className="ev-map-wrap" ref={refs.mapWrap} title="Click to toggle Radar / Island zoom"><canvas ref={refs.mapCanvas} /><span className="ev-map-tag" ref={refs.mapTag}>Radar</span></div>
-      <div className="ev-joy" ref={refs.joy}><i ref={refs.joyKnob} /></div>
+      <div className="ev-map-wrap" ref={refs.mapWrap} title="Open map or click to teleport"><canvas ref={refs.mapCanvas} /><span className="ev-map-tag" ref={refs.mapTag}>Radar</span></div>
+      <div className="ev-map-bar" ref={refs.mapBar}>
+        <button ref={refs.teleBtn} type="button">Teleport</button>
+      </div>
+      <div className="ev-prompt" ref={refs.prompt} /><div className="ev-toast" ref={refs.toast} /><div className="ev-joy" ref={refs.joy}><i ref={refs.joyKnob} /></div>
+      <button className="ev-menu-btn" ref={refs.menuBtn} type="button" title="Menu" aria-label="Menu"><i /><i /><i /></button>
       <div className="ev-ui" ref={refs.ui}>
-        <button data-h="13.8">Day</button><button data-h="17.65">Sunset</button><button data-h="0.5">Midnight</button>
-        <button className="ah" ref={refs.aerial}>Aerial: Off</button><button className="ah active" ref={refs.ah}>Auto Hide: On</button><button className="rst" ref={refs.rst}>Reset</button>
+        <div className="ev-row">
+          <button data-h="13.8">Day</button>
+          <button data-h="17.65">Sunset</button>
+          <button data-h="0.5">Midnight</button>
+        </div>
+        <div className="ev-row">
+          <button className="ah" ref={refs.aerial}>Aerial</button>
+          <button className="rst" ref={refs.rst}>Reset</button>
+          <button className="ah" ref={refs.ah}>Auto Hide</button>
+        </div>
         <label>Time <input ref={refs.hour} type="range" min="0" max="24" step="0.05" defaultValue="13.8" /></label>
         <label>Wind <input ref={refs.wind} type="range" min="2" max="18" step="0.5" defaultValue="6.5" /></label>
         <label>Clarity <input ref={refs.clarity} type="range" min="0.2" max="2.0" step="0.05" defaultValue="1.85" /></label>
-        <label><input ref={refs.storm} type="checkbox" /> Storm</label><label><input ref={refs.walk} type="checkbox" /> Auto walk</label>
+        <div className="ev-row">
+          <label><input ref={refs.storm} type="checkbox" /> Storm</label>
+          <label><input ref={refs.walk} type="checkbox" /> Auto walk</label>
+        </div>
         <span className="ev-info" ref={refs.info}></span>
       </div>
     </div>

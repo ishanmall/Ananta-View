@@ -1,4 +1,4 @@
-import { clamp, lerp } from "../sky/sky.js";
+﻿import { clamp, lerp } from "../sky/sky-helpers.js";
 
 export const ROCK_KINDS = ["boulder", "basalt", "coastal", "riverStone", "pebbleCluster", "cliffOutcrop", "mossRock"];
 export const SPECS = {
@@ -147,3 +147,4 @@ export function parseRockShaders(raw, skyCommon) {
   const get = tag => { const m = s.split(`// @PASS:${tag}`)[1]; return (m ? m.split("// @PASS:")[0] : "").trim(); };
   return { VS: get("VS"), DEPTH: get("DEPTH"), FS: get("FS") };
 }
+

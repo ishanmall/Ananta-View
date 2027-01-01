@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { clamp, lerp, smoothstep, Noise2D } from './audio.js';
 
 export const WALK_SPEED = 6.5, JOG_SPEED = 14.0, CROUCH_SPEED = 3.2, WALK_STEP_LENGTH = 2.1, JOG_STEP_LENGTH = 3.2, JUMP_SPEED = 5.8;
@@ -16,7 +16,7 @@ export const BODY_SURFACE = "";
 const TAU = Math.PI * 2, EPS = 1e-9, MOVE_EPSILON = 1e-4, DEFAULT_SKIN = 0.018, DEFAULT_STEP_HEIGHT = 0.48, MAX_SLIDES = 4, MAX_DEPENETRATIONS = 4;
 const CIRCLE = 0, CAPSULE = 1, BOX = 2;
 const EYE_STANDING = 1.66, EYE_CROUCH = 1.18, GROUND_ACCEL = 18.0, GROUND_BRAKE = 18.0, AIR_STEER = 3.0, AIR_DRAG = 0.16, STRAFE_SCALE = 0.92, BACKWARD_SCALE = 0.86;
-const PLAYER_RADIUS = 0.32, PLAYER_HEADROOM = 0.14, MAX_SLOPE = 0.72, TAKEOFF_TIME = 0.12, LAND_TIME = 0.16, GRAVITY = 13.5, MAX_MOUSE_DELTA = 120;
+const PLAYER_RADIUS = 0.32, PLAYER_HEADROOM = 0.14, MAX_SLOPE = 0.25, TAKEOFF_TIME = 0.12, LAND_TIME = 0.16, GRAVITY = 13.5, MAX_MOUSE_DELTA = 120;
 
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
 const finiteOr = (v, fb) => (Number.isFinite(v) ? v : fb);
@@ -147,6 +147,8 @@ export class CollisionWorld {
 export class Walker {
   constructor(camera, terrain, trail, collision = null) {
     this.camera = camera; this.terrain = terrain; this.trail = trail; this.collision = collision;
+    this.house = null; this.hoveredHouseHit = null; this.onHouseHover = null; this.onHouseToast = null;
+    this._seatedEye = null; this._lookDir = new THREE.Vector3();
     this.radius = PLAYER_RADIUS; this.height = EYE_STANDING + PLAYER_HEADROOM;
     this.eyeHeight = EYE_STANDING; this.crouchBlend = 0; this._crouchToggled = false;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
@@ -162,9 +164,32 @@ export class Walker {
     this.onStep = null; this.onLand = null; this.placeAt(0.02);
   }
 
+  setHouse(house, { onHover = null, onToast = null } = {}) {
+    this.house = house;
+    if (onHover) this.onHouseHover = onHover;
+    if (onToast) this.onHouseToast = onToast;
+    return this;
+  }
+
+  interactHouse() {
+    if (!this.house || !this.hoveredHouseHit) return null;
+    const res = this.house.interact(this.hoveredHouseHit.id);
+    if (!res) return null;
+    const msg = typeof res === 'string' ? res : res.message;
+    if (typeof res === 'object' && res.sit) {
+      this._seatedEye = res.sit.eye;
+      this.pos.set(res.sit.x, res.sit.y + res.sit.eye, res.sit.z);
+      this.yaw = res.sit.yaw;
+      this.pitch = 0;
+      this.vel.set(0, 0, 0);
+    }
+    if (msg && this.onHouseToast) this.onHouseToast(msg);
+    return res;
+  }
+
   placeAt(t) {
     const p = this.trail.pointAt(t, this._tmp), tan = this.trail.tangentAt(t, this._ahead);
-    this.eyeHeight = EYE_STANDING; this.crouchBlend = 0; this._crouchToggled = false;
+    this.eyeHeight = EYE_STANDING; this.crouchBlend = 0; this._crouchToggled = false; this._seatedEye = null;
     this.pos.set(p.x, this.terrain.height(p.x, p.z) + this.eyeHeight, p.z);
     this.yaw = Math.atan2(-tan.x, -tan.z); this.pitch = -0.05;
     this._camYaw = this.yaw; this._camPitch = this.pitch; this._camPos.copy(this.pos);
@@ -182,10 +207,15 @@ export class Walker {
       this.keys[e.code] = true;
       if (e.code === 'Space') e.preventDefault();
       if (e.code === 'KeyC') this._crouchToggled = !this._crouchToggled;
+      if (e.code === 'KeyE') this.interactHouse();
     };
     const up = (e) => { this.keys[e.code] = false; };
     const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; };
-    const click = () => { if (!this.pointerLock || document.pointerLockElement === dom) return; const r = dom.requestPointerLock(); if (r && r.catch) r.catch(() => {}); };
+    const click = () => {
+      if (this.enabled && this.hoveredHouseHit) { this.interactHouse(); return; }
+      if (!this.pointerLock || document.pointerLockElement === dom) return;
+      const r = dom.requestPointerLock(); if (r && r.catch) r.catch(() => {});
+    };
     const lock = () => { this.enabled = document.pointerLockElement === dom; if (!this.enabled) clear(); };
     const move = (e) => {
       if (!this.enabled) return;
@@ -215,6 +245,37 @@ export class Walker {
     this._updateVertical(dt);
     this._advanceGait(dt);
     this._settleCamera(dt);
+    this._updateHouseHover();
+  }
+
+  _surfaceHeight(x, z, feetY) {
+    if (this.house) {
+      const hy = this.house.getFloorY(x, z, feetY);
+      if (hy !== null) return hy;
+    }
+    return this.terrain.height(x, z);
+  }
+
+  _updateHouseHover() {
+    if (!this.house) { this.hoveredHouseHit = null; return; }
+    let hit = this.house.getNearestInteractable
+      ? this.house.getNearestInteractable(this.pos.x, this.pos.y - 0.5, this.pos.z, 2.6)
+      : null;
+    if (!hit) {
+      this.camera.getWorldDirection(this._lookDir);
+      hit = this.house.raycast(
+        [this.camera.position.x, this.camera.position.y, this.camera.position.z],
+        [this._lookDir.x, this._lookDir.y, this._lookDir.z],
+        8.5
+      );
+    }
+    const prevId = this.hoveredHouseHit ? this.hoveredHouseHit.id : null;
+    const nextId = hit ? hit.id : null;
+    this.hoveredHouseHit = hit;
+    if (this.onHouseHover && (prevId !== nextId || (hit && hit.label !== this._lastHoverLabel))) {
+      this._lastHoverLabel = hit ? hit.label : null;
+      this.onHouseHover(hit);
+    }
   }
 
   _updateInput(dt) {
@@ -223,10 +284,10 @@ export class Walker {
     if (k.KeyS) fz += 1;
     if (k.KeyA) fx -= 1;
     if (k.KeyD) fx += 1;
-    const mag = Math.hypot(fx, fz); if (mag > 0) { fx /= mag; fz /= mag; }
+    const mag = Math.hypot(fx, fz); if (mag > 0) { fx /= mag; fz /= mag; this._seatedEye = null; }
 
     this.crouchBlend += ((this._crouchToggled && this.grounded ? 1 : 0) - this.crouchBlend) * response(12, dt);
-    this.eyeHeight = lerp(EYE_STANDING, EYE_CROUCH, this.crouchBlend);
+    this.eyeHeight = this._seatedEye !== null ? this._seatedEye : lerp(EYE_STANDING, EYE_CROUCH, this.crouchBlend);
 
     const wantJog = mag > 0 && !this._crouchToggled && (!!(k.ShiftLeft || k.ShiftRight) || (this.auto && this.auto.pace === 'jog'));
     this._paceBlend += ((wantJog ? 1 : 0) - this._paceBlend) * response(6.5, dt);
@@ -236,10 +297,11 @@ export class Walker {
     const dirScale = fz < 0 ? 1 : fz > 0 ? BACKWARD_SCALE : mag > 0 ? STRAFE_SCALE : 0;
 
     let grade = 0, slopeFactor = 1;
-    if (this.grounded && mag > 0) {
+    const inHouse = this.house && this.house.getFloorY(this.pos.x, this.pos.z, this.pos.y - this.eyeHeight) !== null;
+    if (this.grounded && mag > 0 && !inHouse) {
       const n = this.terrain.normal(this.pos.x, this.pos.z, this._normal);
       grade = -(n.x * wx + n.z * wz) / Math.max(0.1, n.y);
-      slopeFactor = 1 - Math.min(0.22, Math.max(0, grade - 0.06) * 0.55);
+      slopeFactor = 1 - Math.min(0.12, Math.max(0, grade - 0.15) * 0.35);
     }
     this.slopeGrade += (grade - this.slopeGrade) * response(5, dt); this.slopeFactor = slopeFactor;
     const target = pace * dirScale * slopeFactor;
@@ -263,7 +325,7 @@ export class Walker {
   _consumeJumpInput() {
     const down = !!this.keys.Space, pressed = (down && !this._jumpHeld) || this._jumpQueued;
     this._jumpHeld = down; this._jumpQueued = false;
-    if (pressed && this.jumpState === 'grounded') { this.jumpState = 'takeoff'; this.jumpTime = 0; this._crouchToggled = false; }
+    if (pressed && this.jumpState === 'grounded') { this._seatedEye = null; this.jumpState = 'takeoff'; this.jumpTime = 0; this._crouchToggled = false; }
   }
 
   _advanceGait(dt) {
@@ -274,7 +336,8 @@ export class Walker {
   }
 
   _updateVertical(dt) {
-    const groundY = this.terrain.height(this.pos.x, this.pos.z) + this.eyeHeight;
+    const feetY = this.pos.y - this.eyeHeight;
+    const groundY = this._surfaceHeight(this.pos.x, this.pos.z, feetY) + this.eyeHeight;
     this.jumpTakeoff = 0; this.jumpLand = 0;
     const kAir = response(12, dt);
     if (this.jumpState === 'takeoff') {
@@ -306,23 +369,31 @@ export class Walker {
 
   _move(dx, dz) {
     const x0 = this.pos.x, z0 = this.pos.z, t = this.terrain;
-    const climbable = (x, z) => { const e = 0.45, nx = t.height(x - e, z) - t.height(x + e, z), ny = 2 * e, nz = t.height(x, z - e) - t.height(x, z + e); return ny / Math.hypot(nx, ny, nz) > MAX_SLOPE; };
-    let mx = 0, mz = 0;
     const feetY0 = this.pos.y - this.eyeHeight;
-    if (!this.grounded) {
-      if (t.height(x0 + dx, z0) <= feetY0 + 0.55) mx = dx; else this.vel.x = 0;
-      if (t.height(x0 + mx, z0 + dz) <= feetY0 + 0.55) mz = dz; else this.vel.z = 0;
+    const inHouse = this.house && (this.house.getFloorY(x0, z0, feetY0) !== null || this.house.getFloorY(x0 + dx, z0 + dz, feetY0) !== null);
+    let mx = 0, mz = 0;
+    if (inHouse) {
+      mx = dx; mz = dz;
     } else {
-      if (climbable(x0 + dx, z0)) mx = dx; else if (Math.abs(dx) > 1e-8) this.vel.x = 0;
-      if (climbable(x0 + mx, z0 + dz)) mz = dz; else if (Math.abs(dz) > 1e-8) this.vel.z = 0;
+      const climbable = (x, z) => { const curH = t.height(x0, z0), nextH = t.height(x, z); if (nextH <= curH) return true; const e = 0.45, nx = t.height(x - e, z) - t.height(x + e, z), ny = 2 * e, nz = t.height(x, z - e) - t.height(x, z + e); return ny / Math.hypot(nx, ny, nz) > MAX_SLOPE; };
+      if (!this.grounded) {
+        if (t.height(x0 + dx, z0) <= feetY0 + 0.55) mx = dx; else this.vel.x = 0;
+        if (t.height(x0 + mx, z0 + dz) <= feetY0 + 0.55) mz = dz; else this.vel.z = 0;
+      } else {
+        if (climbable(x0 + dx, z0)) mx = dx; else if (Math.abs(dx) > 1e-8) this.vel.x = 0;
+        if (climbable(x0 + mx, z0 + dz)) mz = dz; else if (Math.abs(dz) > 1e-8) this.vel.z = 0;
+      }
     }
-    if (this.collision) { const feetY = this.pos.y - this.eyeHeight, hit = this.collision.move(this.pos.x, this.pos.z, mx, mz, feetY, feetY + this.height, this.radius, this.vel); this.pos.x = hit.x; this.pos.z = hit.z; }
+    if (this.collision) { const hit = this.collision.move(this.pos.x, this.pos.z, mx, mz, feetY0, feetY0 + this.height, this.radius, this.vel); this.pos.x = hit.x; this.pos.z = hit.z; }
     else { this.pos.x += mx; this.pos.z += mz; }
+    if (this.house) {
+      const c = this.house.constrainMove(x0, z0, this.pos.x, this.pos.z, feetY0);
+      this.pos.x = c.x; this.pos.z = c.z;
+    }
     this.pos.x = clamp(this.pos.x, -600, 600); this.pos.z = clamp(this.pos.z, -600, 600);
     return Math.hypot(this.pos.x - x0, this.pos.z - z0);
   }
 
-  // Zero-lag 1:1 camera lock to walker position & orientation
   _settleCamera(dt) {
     this._camYaw = this.yaw;
     this._camPitch = this.pitch;
@@ -341,9 +412,13 @@ export class Walker {
       this.pos.z - bobX * sin
     );
 
-    const rC = 0.45, cx = this._camPos.x, cz = this._camPos.z, tH = this.terrain;
-    const minCamY = Math.max(tH.height(cx, cz), tH.height(cx + rC, cz), tH.height(cx - rC, cz), tH.height(cx, cz + rC), tH.height(cx, cz - rC)) + 0.45;
-    if (this._camPos.y < minCamY) this._camPos.y = minCamY;
+    const feetY = this.pos.y - this.eyeHeight;
+    const inHouse = this.house && this.house.getFloorY(this._camPos.x, this._camPos.z, feetY) !== null;
+    if (!inHouse) {
+      const rC = 0.45, cx = this._camPos.x, cz = this._camPos.z, tH = this.terrain;
+      const minCamY = Math.max(tH.height(cx, cz), tH.height(cx + rC, cz), tH.height(cx - rC, cz), tH.height(cx, cz + rC), tH.height(cx, cz - rC)) + 0.45;
+      if (this._camPos.y < minCamY) this._camPos.y = minCamY;
+    }
 
     cam.position.copy(this._camPos);
     cam.rotation.set(this._camPitch, this._camYaw, roll, 'YXZ');

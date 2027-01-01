@@ -1,6 +1,6 @@
-// @ts-ignore Vite raw GLSL import
+﻿// @ts-ignore Vite raw GLSL import
 import SKY_GLSL from "./sky.glsl?raw";
-import { clamp, lerp, smoothstep, isMobileDevice, createWebGL2Context, compileShader, startProgram, finishProgram, makeProgram, buildLightVP, refractDeg, celestialDir, parseSkyShaders } from "./sky.js";
+import { clamp, lerp, smoothstep, isMobileDevice, createWebGL2Context, compileShader, startProgram, finishProgram, makeProgram, buildLightVP, refractDeg, celestialDir, parseSkyShaders } from "./sky-helpers.js";
 
 export { clamp, lerp, smoothstep, isMobileDevice, createWebGL2Context, compileShader, makeProgram, buildLightVP };
 
@@ -57,7 +57,7 @@ export class SkySystem {
   private readonly drift2: Vec2 = [0, 0]; private readonly drift3: Vec2 = [0, 0]; private readonly windOff: Vec3 = [0, 0, 0]; private readonly rainOff: Vec3 = [0, 0, 0];
 
   constructor(gl: WebGL2RenderingContext, options: SkyOptions = {}) {
-    this.gl = gl; const mob = options.isMobile ?? isMobileDevice(), wind = options.wind ?? 6.5;
+    this.gl = gl; const mob = false, wind = options.wind ?? 6.5;
     this.isMobile = mob; this.useFloat = Boolean(gl.getExtension("EXT_color_buffer_float")); this.unit = options.noiseUnit ?? 12;
     this.parallel = gl.getExtension("KHR_parallel_shader_compile"); this.shapeRes = mob ? 64 : 128; this.detailRes = mob ? 32 : 64;
     this.state = { hour: options.hour ?? 13.5, preset: options.preset ?? "day", wind, windAngle: options.windAngle ?? 0.55, storm: options.storm ?? false, paused: false, raytrace: options.raytrace ?? false, time: 0, rain: 0, flash: 0, flashPos: [6, 2.8, -10], turb: 0.017 + 0.0022 * Math.exp(wind * 0.115), haze: 0.65, coverage: 0.48, sunFlat: 1, sun: [0, 0.5, 0.8], moon: [0, -0.5, -0.8] };
@@ -151,7 +151,7 @@ export class SkySystem {
     return this.pSky;
   }
   get isReady(): boolean { return this.readyProgram() !== null; }
-  getRecommendedPixelRatio(): number { return Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.5); }
+  getRecommendedPixelRatio(): number { return typeof window === "undefined" ? 1 : window.devicePixelRatio || 1; }
 
   setPreset(preset: SkyPreset): void { this.setHour(preset === "day" ? 13.5 : preset === "sunset" ? 17.85 : 0.25); }
   setHour(hour: number): void {
@@ -274,3 +274,5 @@ export class SkySystem {
     [this.transFB, this.msFB, this.irrFB].forEach(fb => gl.deleteFramebuffer(fb));
   }
 }
+
+

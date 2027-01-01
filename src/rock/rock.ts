@@ -1,7 +1,7 @@
-import { CameraBasis, GLProgram, SKY_COMMON_GLSL, SkySystem, lerp, makeProgram } from "../sky/sky.ts";
+﻿import { CameraBasis, GLProgram, SKY_COMMON_GLSL, SkySystem, lerp, makeProgram } from "../sky/sky.ts";
 // @ts-ignore Vite raw GLSL import
 import ROCK_GLSL from "./rock.glsl?raw";
-import { ROCK_KINDS, SPECS, rng, buildProto, buildRockTextureData, parseRockShaders } from "./rock.js";
+import { ROCK_KINDS, SPECS, rng, buildProto, buildRockTextureData, parseRockShaders } from "./rock-helpers.js";
 
 export { ROCK_KINDS };
 export type RockKind = "boulder" | "basalt" | "coastal" | "riverStone" | "pebbleCluster" | "cliffOutcrop" | "mossRock";
@@ -112,3 +112,4 @@ export class RockSystem {
     for (const b of this.batches.values()) { gl.deleteVertexArray(b.gpu.vao); b.gpu.bufs.forEach(x => gl.deleteBuffer(x)); }
   }
 }
+

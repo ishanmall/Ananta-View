@@ -23,16 +23,20 @@ export function startProgram(gl, vsSrc, fsSrc) {
   return { p, vs, fs };
 }
 
+/** @returns {{ p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} */
 export function finishProgram(gl, { p, vs, fs }) {
   const ok = gl.getProgramParameter(p, gl.LINK_STATUS);
   const log = ok ? "" : gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(p) || "Program link failed";
   gl.deleteShader(vs); gl.deleteShader(fs);
   if (!ok) { gl.deleteProgram(p); throw new Error(log); }
-  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  /** @type {Record<string, WebGLUniformLocation | null>} */
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); if (info) u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, info.name); }
   return { p, u };
 }
 
+/** @returns {{ p: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }} */
 export const makeProgram = (gl, vsSrc, fsSrc) => finishProgram(gl, startProgram(gl, vsSrc, fsSrc));
 
 export function buildLightVP(lightDir, center, halfExtent = 60, depth = 160) {

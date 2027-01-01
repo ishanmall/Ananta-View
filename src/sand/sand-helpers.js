@@ -1,4 +1,4 @@
-import { clamp, lerp } from "../sky/sky.js";
+﻿import { clamp, lerp } from "../sky/sky-helpers.js";
 
 export const G = 9.81, TAU = 6.28318530718, RHO_P = 2650, RHO_A = 1.18, PATCH = 36;
 const km = (k, s) => { const r = k / Math.max(s, 1e-4); return clamp(1 + r - Math.sqrt(r * r + 2 * r), 0.02, 0.98); };
@@ -45,3 +45,4 @@ export function buildRadialMeshData(seg) {
 }
 
 export function buildSaltParticlesData(n) { const rand = makeRng(4219), d = new Float32Array(n * 3); for (let i = 0; i < d.length; i++) d[i] = rand(); return d; }
+

@@ -71,7 +71,8 @@ void main() {
 
   float aboveBeach = smoothstep(beachTop + 0.10, beachTop + 1.15, h);
   float flatEnough = 1.0 - smoothstep(1.30, 2.20, slope);
-  float grow = aboveBeach * flatEnough * band;
+  float clearMask = 1.0 - smoothstep(0.15, 0.55, meta.g);
+  float grow = aboveBeach * flatEnough * band * clearMask;
   if (grow < 0.02) { gl_Position = vec4(2.0); return; }
 
   // 7-segment blade (15 vertices in TRIANGLE_STRIP)

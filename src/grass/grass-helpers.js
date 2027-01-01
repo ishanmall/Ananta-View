@@ -1,11 +1,3 @@
-export const PRESETS = [
-  { name: "Natural meadow", base: [0.012, 0.030, 0.005], mid: [0.085, 0.165, 0.028], tip: [0.30, 0.39, 0.10] },
-  { name: "Olive sage",     base: [0.022, 0.034, 0.012], mid: [0.105, 0.155, 0.045], tip: [0.220, 0.275, 0.085] },
-  { name: "Golden dune",    base: [0.045, 0.030, 0.008], mid: [0.260, 0.185, 0.038], tip: [0.480, 0.365, 0.095] },
-  { name: "Blue fescue",    base: [0.012, 0.028, 0.022], mid: [0.042, 0.125, 0.105], tip: [0.115, 0.245, 0.205] },
-  { name: "Autumn straw",   base: [0.038, 0.018, 0.006], mid: [0.210, 0.105, 0.022], tip: [0.410, 0.245, 0.055] },
-];
-
 export function parseGrassShaders(src) {
   const get = tag => { const m = src.split(`// @PASS:${tag}`)[1]; return (m ? m.split("// @PASS:")[0] : "").trim(); };
   const common = get("COMMON");
@@ -40,7 +32,8 @@ export function buildRingData(count, tileSize, seed) {
 }
 
 export function buildLightMatrix(lightDir, camPos) {
-  const F = [-lightDir[0], -lightDir[1], -lightDir[2]];
+  const fl = Math.hypot(lightDir[0], lightDir[1], lightDir[2]) || 1;
+  const F = [-lightDir[0] / fl, -lightDir[1] / fl, -lightDir[2] / fl];
   const l = Math.hypot(F[2], F[0]) || 1;
   const R = [-F[2] / l, 0, F[0] / l];
   const U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]];

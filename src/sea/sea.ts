@@ -1,7 +1,7 @@
-import { CameraBasis, FSQ_VS, GLProgram, SKY_COMMON_GLSL, SkySystem, Vec2, Vec3, clamp, makeProgram } from "../sky/sky.ts";
+﻿import { CameraBasis, FSQ_VS, GLProgram, SKY_COMMON_GLSL, SkySystem, Vec2, Vec3, clamp, makeProgram } from "../sky/sky.ts";
 // @ts-ignore Vite raw GLSL import
 import SEA_GLSL from "./sea.glsl?raw";
-import { CASCADES, parseSeaShaders, computeOptics, buildSpectrumBuffers, buildOceanMeshData } from "./sea.js";
+import { CASCADES, parseSeaShaders, computeOptics, buildSpectrumBuffers, buildOceanMeshData } from "./sea-helpers.js";
 
 export interface MRT { fb: WebGLFramebuffer; tex: WebGLTexture[]; }
 export interface SeaOptions { isMobile?: boolean; landSize?: number; landN?: number; }
@@ -184,3 +184,4 @@ export class SeaSystem {
     void this.actx?.close(); this.actx = null;
   }
 }
+
