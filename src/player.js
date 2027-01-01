@@ -15,7 +15,7 @@ export const BODY_SURFACE = "";
 
 const TAU = Math.PI * 2, EPS = 1e-9, MOVE_EPSILON = 1e-4, DEFAULT_SKIN = 0.018, DEFAULT_STEP_HEIGHT = 0.48, MAX_SLIDES = 4, MAX_DEPENETRATIONS = 4;
 const CIRCLE = 0, CAPSULE = 1, BOX = 2;
-const EYE_STANDING = 1.66, EYE_CROUCH = 1.18, GROUND_ACCEL = 18.0, GROUND_BRAKE = 18.0, AIR_STEER = 3.0, AIR_DRAG = 0.16, STRAFE_SCALE = 0.92, BACKWARD_SCALE = 0.86;
+const EYE_STANDING = 1.66, EYE_CROUCH = 1.18, GROUND_ACCEL = 34.0, GROUND_BRAKE = 40.0, AIR_STEER = 3.0, AIR_DRAG = 0.16, STRAFE_SCALE = 0.92, BACKWARD_SCALE = 0.86;
 const PLAYER_RADIUS = 0.32, PLAYER_HEADROOM = 0.14, MAX_SLOPE = 0.25, TAKEOFF_TIME = 0.12, LAND_TIME = 0.16, GRAVITY = 13.5, MAX_MOUSE_DELTA = 120;
 
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -153,7 +153,7 @@ export class Walker {
     this.eyeHeight = EYE_STANDING; this.crouchBlend = 0; this._crouchToggled = false;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this._camPos = new THREE.Vector3(); this._camYaw = 0; this._camPitch = 0;
-    this.yaw = 0; this.pitch = 0; this.bobPhase = 0; this.dist = 0; this.speed = 0;
+    this.yaw = 0; this.pitch = 0; this._mouseDx = 0; this._mouseDy = 0; this.bobPhase = 0; this.dist = 0; this.speed = 0;
     this.stepLength = WALK_STEP_LENGTH; this._paceBlend = 0; this.runBlend = 0; this.slopeGrade = 0; this.slopeFactor = 1; this.gaitBounce = 0;
     this.grounded = true; this.verticalVelocity = 0; this.jumpState = 'grounded'; this.jumpTime = 0;
     this.jumpCrouch = 0; this.jumpTakeoff = 0; this.jumpAir = 0; this.jumpLand = 0; this.jumpHeight = 0;
@@ -210,19 +210,22 @@ export class Walker {
       if (e.code === 'KeyE') this.interactHouse();
     };
     const up = (e) => { this.keys[e.code] = false; };
-    const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; };
+    const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; this._mouseDx = 0; this._mouseDy = 0; };
     const click = () => {
       if (this.enabled && this.hoveredHouseHit) { this.interactHouse(); return; }
       if (!this.pointerLock || document.pointerLockElement === dom) return;
-      const r = dom.requestPointerLock(); if (r && r.catch) r.catch(() => {});
+      let r;
+      try { r = dom.requestPointerLock({ unadjustedMovement: true }); }
+      catch { r = dom.requestPointerLock(); }
+      if (r && r.catch) r.catch(() => { try { dom.requestPointerLock(); } catch {} });
     };
     const lock = () => { this.enabled = document.pointerLockElement === dom; if (!this.enabled) clear(); };
     const move = (e) => {
       if (!this.enabled) return;
       const mx = clamp(e.movementX || 0, -MAX_MOUSE_DELTA, MAX_MOUSE_DELTA);
       const my = clamp(e.movementY || 0, -MAX_MOUSE_DELTA, MAX_MOUSE_DELTA);
-      this.yaw -= mx * 0.0022;
-      this.pitch = clamp(this.pitch - my * 0.0022, -1.48, 1.48);
+      this._mouseDx += mx;
+      this._mouseDy += my;
     };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', clear);
     window.addEventListener('mousemove', move, { passive: true });
@@ -240,6 +243,12 @@ export class Walker {
 
   update(dt) {
     this._time += dt;
+    if (this._mouseDx !== 0 || this._mouseDy !== 0) {
+      this.yaw -= this._mouseDx * 0.0022;
+      this.pitch = clamp(this.pitch - this._mouseDy * 0.0022, -1.48, 1.48);
+      this._mouseDx = 0;
+      this._mouseDy = 0;
+    }
     this._consumeJumpInput();
     this._updateInput(dt);
     this._updateVertical(dt);

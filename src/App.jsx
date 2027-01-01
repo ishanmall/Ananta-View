@@ -218,7 +218,7 @@ export default function App() {
     if (!canvas || !rootEl || !uiEl) return;
 
     const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, desynchronized: isTouch, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
     if (!gl) { rootEl.innerHTML = "<p style='padding:20px'>WebGL2 required.</p>"; return; }
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
       rootEl.innerHTML = "<p style='padding:20px'>Half-float WebGL2 required.</p>"; return;
@@ -927,17 +927,16 @@ export default function App() {
           if (document.pointerLockElement !== canvas && !lookPtr && e.pointerId !== joy.id) { try { canvas.setPointerCapture(e.pointerId); } catch {} lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
         };
         const onCanvasMove = e => {
-          if (e.pointerType === "touch") e.preventDefault();
           if (st.aerial) {
             const prev = orbit.pointers.get(e.pointerId); if (!prev) return;
             const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY; if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 8) prev.moved = true;
-            if (orbit.pointers.size === 1) { orbitDelta.x += clamp(dx, -90, 90); orbitDelta.y += clamp(dy, -90, 90); }
+            if (orbit.pointers.size === 1) { orbitDelta.x += dx; orbitDelta.y += dy; }
             else if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()], d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (orbit.pinchDist > 1) orbit.dist = clamp(orbit.dist * (orbit.pinchDist / Math.max(d, 1)), 28, 1150); orbit.pinchDist = d; }
             return;
           }
           if (!lookPtr || e.pointerId !== lookPtr.id) return;
-          const dx = clamp(e.clientX - lookPtr.x, -90, 90);
-          const dy = clamp(e.clientY - lookPtr.y, -90, 90);
+          const dx = e.clientX - lookPtr.x;
+          const dy = e.clientY - lookPtr.y;
           lookDelta.x += dx;
           lookDelta.y += dy;
           lookPtr.x = e.clientX; lookPtr.y = e.clientY;
@@ -958,7 +957,7 @@ export default function App() {
         };
         const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 28, 1150); };
         canvas.addEventListener("pointerdown", onCanvasDown, { passive: false });
-        canvas.addEventListener("pointermove", onCanvasMove, { passive: false });
+        canvas.addEventListener("pointermove", onCanvasMove, { passive: true });
         canvas.addEventListener("pointerup", onCanvasUp);
         canvas.addEventListener("pointercancel", onCanvasUp);
         canvas.addEventListener("lostpointercapture", onCanvasUp);
@@ -1035,8 +1034,8 @@ export default function App() {
           if (!sky.state.paused) {
             if (st.aerial) {
               if (orbitDelta.x !== 0 || orbitDelta.y !== 0) {
-                orbit.yaw -= orbitDelta.x * (isTouch ? 0.0042 : 0.0055);
-                orbit.pitch = clamp(orbit.pitch + orbitDelta.y * (isTouch ? 0.0036 : 0.0048), 0.04, 1.52);
+                orbit.yaw -= orbitDelta.x * (isTouch ? 0.0068 : 0.0055);
+                orbit.pitch = clamp(orbit.pitch + orbitDelta.y * (isTouch ? 0.0052 : 0.0048), 0.04, 1.52);
                 orbitDelta.x = 0; orbitDelta.y = 0;
               }
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
@@ -1051,8 +1050,8 @@ export default function App() {
               threeCam.lookAt(orbit.tx, orbit.ty, orbit.tz);
             } else {
               if (lookDelta.x !== 0 || lookDelta.y !== 0) {
-                const sensX = isTouch ? 0.0038 : 0.0048;
-                const sensY = isTouch ? 0.0032 : 0.0048;
+                const sensX = isTouch ? 0.0068 : 0.0048;
+                const sensY = isTouch ? 0.0052 : 0.0048;
                 walker.yaw -= lookDelta.x * sensX;
                 walker.pitch = clamp(walker.pitch - lookDelta.y * sensY, -1.48, 1.48);
                 lookDelta.x = 0; lookDelta.y = 0;
@@ -1153,6 +1152,7 @@ export default function App() {
           gl.uniform1f(pComp.u.uShaft, !isTouch && !st.aerial && sky.state.sun[1] > 0.02 ? 0.006 * (1 - sky.state.rain) : 0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.bindVertexArray(null);
+          gl.flush();
         };
         rafId = requestAnimationFrame(frame);
       } catch (err) { console.error(err); setLoad(90, "Error: " + (err?.message || err)); }
