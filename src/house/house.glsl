@@ -200,8 +200,8 @@ void main() {
   vec3 H = normalize(L + V);
 
   // Subtle floor/ceiling contact AO for architectural depth
-  float floorAO = smoothstep(0.0, 0.32, fract(max(vL.y, 0.0) / 3.4) * 3.4);
-  alb *= mix(0.86, 1.0, floorAO) * mix(1.0, 0.84, uRain);
+  float archFloorAO = smoothstep(0.0, 0.32, fract(max(vL.y, 0.0) / 3.4) * 3.4);
+  alb *= mix(0.86, 1.0, archFloorAO) * mix(1.0, 0.84, uRain);
   rough = clamp(mix(rough, 0.14, uRain * 0.65), 0.06, 0.96);
   float sh = sampleShadow(vW, N, L);
 
