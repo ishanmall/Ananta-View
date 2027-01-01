@@ -21,12 +21,13 @@ interface Ring {
   widthMul: number;
 }
 
+// Natural chlorophyll-balanced linear RGB palettes (no neon green clipping)
 export const PRESETS: { name: string; base: RGB; mid: RGB; tip: RGB }[] = [
-  { name: "Spring meadow", base: [0.004, 0.035, 0.002], mid: [0.025, 0.27, 0.006], tip: [0.1, 0.42, 0.012] },
-  { name: "Olive sage", base: [0.012, 0.028, 0.01], mid: [0.11, 0.21, 0.055], tip: [0.27, 0.36, 0.11] },
-  { name: "Golden dune", base: [0.05, 0.03, 0.006], mid: [0.34, 0.22, 0.035], tip: [0.62, 0.45, 0.11] },
-  { name: "Blue fescue", base: [0.004, 0.025, 0.02], mid: [0.035, 0.17, 0.13], tip: [0.13, 0.34, 0.27] },
-  { name: "Autumn straw", base: [0.035, 0.014, 0.003], mid: [0.24, 0.11, 0.015], tip: [0.48, 0.27, 0.05] },
+  { name: "Natural meadow", base: [0.018, 0.038, 0.008], mid: [0.068, 0.148, 0.024], tip: [0.165, 0.245, 0.048] },
+  { name: "Olive sage",     base: [0.022, 0.034, 0.012], mid: [0.105, 0.155, 0.045], tip: [0.220, 0.275, 0.085] },
+  { name: "Golden dune",    base: [0.045, 0.030, 0.008], mid: [0.260, 0.185, 0.038], tip: [0.480, 0.365, 0.095] },
+  { name: "Blue fescue",    base: [0.012, 0.028, 0.022], mid: [0.042, 0.125, 0.105], tip: [0.115, 0.245, 0.205] },
+  { name: "Autumn straw",   base: [0.038, 0.018, 0.006], mid: [0.210, 0.105, 0.022], tip: [0.410, 0.245, 0.055] },
 ];
 
 const COMMON = `#version 300 es
@@ -34,9 +35,9 @@ precision highp float;
 precision highp sampler2DShadow;
 
 uniform mat4 uVP, uLVP;
-uniform vec3 uSun, uCam, uCamFwd;
+uniform vec3 uSun, uMoon, uCam, uCamFwd;
 uniform vec2 uWindDir, uRingCenter;
-uniform float uTime, uWind, uRain, uLandSize, uTileSize, uFadeIn, uFadeOut, uWidthMul, uShadowOn;
+uniform float uTime, uWind, uRain, uFlash, uLandSize, uTileSize, uFadeIn, uFadeOut, uWidthMul, uShadowOn, uSmSize;
 uniform vec4 uStep[16];
 uniform vec3 uBase, uMid, uTip;
 uniform sampler2DShadow uSh;
@@ -47,23 +48,30 @@ float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);
   return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+1.),f.x),f.y);
 }
-float shadow(vec3 w){
+float shadow(vec3 w, vec3 N, vec3 L){
   if(uShadowOn<0.5) return 1.0;
-  vec3 s=(uLVP*vec4(w,1)).xyz*.5+.5;
-  if(any(lessThan(s,vec3(0)))||any(greaterThan(s,vec3(1)))) return 1.0;
-  float r=0.0;
+  vec3 s=(uLVP*vec4(w+N*0.03,1.0)).xyz*.5+.5;
+  if(any(lessThan(s,vec3(0.001)))||any(greaterThan(s,vec3(0.999)))) return 1.0;
+  float bias=max(0.0018*(1.0-max(dot(N,L),0.0)),0.0007);
+  float texel=1.0/max(uSmSize,256.0), r=0.0;
   for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++)
-    r+=texture(uSh,vec3(s.xy+vec2(x,y)/1024.0,s.z-0.0022));
+    r+=texture(uSh,vec3(s.xy+vec2(x,y)*texel,s.z-bias));
   return r/9.0;
 }
+float cloudShadow(vec2 xz, vec3 L){
+  if(L.y<0.04) return 1.0;
+  vec2 p=(xz+L.xz*(120.0/max(L.y,0.2)))*0.011-uWindDir*uTime*(0.035+0.012*uWind);
+  float c=noise(p)*0.65+noise(p*2.3+4.1)*0.35;
+  return mix(1.0,0.42,smoothstep(0.46-uRain*0.18,0.82-uRain*0.12,c)*(1.0-uRain*0.4));
+}
 float patches(vec2 p){
-  return smoothstep(.28,.72,noise(p*.16-uWindDir*uTime*.15)*.65+noise(p*.48)*.35);
+  return smoothstep(.24,.76,noise(p*.12-uWindDir*uTime*.08)*.62+noise(p*.42+3.7)*.38);
 }
 `;
 
 const GV = COMMON + `
 layout(location=0) in vec4 aI;
-out vec3 vW, vN, vT3;
+out vec3 vW, vN, vT3, vTerrN;
 out float vT, vR, vP, vRockAO;
 
 void main(){
@@ -159,63 +167,102 @@ void main(){
   vec3 N = normalize(cross(S, T));
   if (dot(N, uCam - B) < 0.0) N = -N;
   vN = normalize(N + S * side * 0.35);
+  vTerrN = normalize(vec3(-landInfo.g, 1.0, -landInfo.b));
   vT3 = T;
   vW = B;
   vT = t;
   vR = r;
   vP = patches(p);
-  vRockAO = 1.0 - meta.r * 0.45;
+  vRockAO = 1.0 - meta.r * 0.55;
   gl_Position = uVP * vec4(B, 1.0);
 }
 `;
 
 const GF = COMMON + `
-in vec3 vW, vN, vT3;
+in vec3 vW, vN, vT3, vTerrN;
 in float vT, vR, vP, vRockAO;
 out vec4 o;
 
 void main(){
   vec3 N = normalize(vN);
+  vec3 TN = normalize(vTerrN);
   vec3 V = normalize(uCam - vW);
   vec3 T = normalize(vT3);
   float dist = length(uCam - vW);
 
-  float sunEl = uSun.y;
-  float day = smoothstep(-0.08, 0.18, sunEl);
-  float sunset = smoothstep(-0.06, 0.05, sunEl) * (1.0 - smoothstep(0.08, 0.35, sunEl));
-  vec3 L = sunEl > -0.02 ? normalize(uSun) : normalize(vec3(-uSun.x, max(-uSun.y, 0.25), -uSun.z));
+  // Time-of-day weights: Day, Evening/Sunset, Night
+  float sunY = uSun.y;
+  float dayF = smoothstep(-0.06, 0.24, sunY);
+  float eveF = smoothstep(-0.07, 0.04, sunY) * (1.0 - smoothstep(0.06, 0.34, sunY));
+  float nightF = 1.0 - smoothstep(-0.12, 0.04, sunY);
+
+  bool useSun = sunY > -0.03;
+  vec3 L = useSun ? normalize(uSun) : normalize(vec3(uMoon.x, max(uMoon.y, 0.14), uMoon.z));
   vec3 H = normalize(L + V);
 
-  float sh = mix(1.0, shadow(vW), day);
-  float light = sh * mix(0.45, 1.25, vP);
+  // Combined blade shadow map + terrain slope self-shadow + drifting cloud shadow
+  float bladeSh = shadow(vW, TN, L);
+  float slopeSh = smoothstep(-0.08, 0.28, dot(TN, L));
+  float cldSh = cloudShadow(vW.xz, L);
+  float directMask = bladeSh * slopeSh * cldSh;
 
-  vec3 alb = mix(uBase, mix(uMid, uTip, vR * vP), smoothstep(0.0, 0.85, vT));
-  float baseAo = max(0.08, exp(-0.7 * 3.5 * (1.0 - vT) * (1.0 - vT)));
-  float ao = mix(baseAo, max(baseAo, 0.42), smoothstep(7.0, 24.0, dist)) * vRockAO;
+  // Natural grass albedo with subtle dry/lush patch variation and wet darkening in rain
+  vec3 dryTint = vec3(0.20, 0.17, 0.055);
+  vec3 alb = mix(uBase, mix(uMid, uTip, clamp(vR * 0.72 + vP * 0.35, 0.0, 1.0)), smoothstep(0.0, 0.88, vT));
+  alb = mix(alb, dryTint, (1.0 - vP) * 0.22 * vT);
+  alb *= 1.0 - uRain * 0.18;
 
+  // Nocturnal Purkinje desaturation so night grass reads naturally cool/muted
+  float luma = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+  alb = mix(alb, vec3(luma * 0.82, luma * 0.96, luma * 1.08), nightF * 0.42);
+
+  // Root-to-tip ambient occlusion + rock/tree canopy AO
+  float baseAo = mix(0.14, 1.0, smoothstep(0.0, 0.82, vT));
+  float ao = mix(baseAo, max(baseAo, 0.45), smoothstep(8.0, 28.0, dist)) * vRockAO;
+
+  // Direct light color (Day warm-white -> Evening golden-amber -> Night silver-blue moon)
+  float rainDim = 1.0 - uRain * 0.58;
+  vec3 dayCol = vec3(1.85, 1.78, 1.56);
+  vec3 eveCol = vec3(2.25, 1.02, 0.44);
+  vec3 moonCol = vec3(0.16, 0.23, 0.36) * smoothstep(-0.04, 0.14, uMoon.y);
+  vec3 lightCol = mix(moonCol, mix(dayCol, eveCol, eveF), dayF) * rainDim;
+
+  // Hemisphere ambient (sky zenith + warm/cool ground bounce)
+  vec3 skyCol = mix(vec3(0.025, 0.045, 0.088), mix(vec3(0.32, 0.50, 0.72), vec3(0.46, 0.30, 0.34), eveF), dayF) * (1.0 - uRain * 0.38);
+  vec3 gndCol = mix(vec3(0.008, 0.014, 0.022), mix(vec3(0.09, 0.12, 0.04), vec3(0.16, 0.09, 0.04), eveF), dayF);
+  vec3 hemiAmb = mix(gndCol, skyCol, clamp(TN.y * 0.5 + 0.5, 0.0, 1.0) * (0.45 + 0.55 * vT));
+
+  // Diffuse + chlorophyll backlit subsurface translucency
+  float NdotL = clamp(dot(N, L) * 0.65 + 0.35, 0.0, 1.0);
+  float backLit = pow(max(dot(V, -L), 0.0), 3.2) * (0.48 + 0.42 * eveF) + max(dot(-N, L), 0.0) * 0.35;
+  vec3 sssTint = mix(vec3(0.75, 1.05, 0.28), vec3(1.18, 0.76, 0.24), eveF);
+
+  // Anisotropic waxy grass cuticle specular (stronger when wet in rain)
   float NH = max(dot(N, H), 0.0);
-  float a2 = 0.34 * 0.34 * 0.34 * 0.34;
+  float rough = mix(0.38, 0.18, uRain);
+  float a2 = rough * rough * rough * rough;
   float den = NH * NH * (a2 - 1.0) + 1.0;
   float D = a2 / (3.14159 * den * den);
-  float F = 0.033 + 0.967 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
-
-  float dif = clamp(dot(N, L) * 0.6 + 0.4, 0.0, 1.0);
-  float trans = max(dot(-N, L), 0.0) * 0.55 + pow(max(dot(V, -L), 0.0), 4.0) * 0.72;
+  float F = 0.028 + 0.972 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
   float th = dot(T, H);
-  float spec = pow(max(0.0, 1.0 - th * th), 40.0);
+  float aniso = pow(max(0.0, 1.0 - th * th), mix(28.0, 56.0, uRain));
 
-  float rainDim = 1.0 - uRain * 0.52;
-  vec3 sunCol = mix(vec3(0.11, 0.16, 0.26), mix(vec3(1.95, 1.85, 1.38), vec3(2.15, 0.92, 0.42), sunset), day) * rainDim;
-  vec3 skyAmb = mix(vec3(0.022, 0.038, 0.07), mix(vec3(0.30, 0.48, 0.65), vec3(0.45, 0.32, 0.28), sunset), day) * (1.0 - uRain * 0.35);
+  vec3 direct = alb * (NdotL + backLit * sssTint * vT) * lightCol * directMask;
+  vec3 specCol = lightCol * (min(D * F, 1.2) * 0.22 + aniso * 0.16) * directMask * vT * vT * (1.0 + uRain * 0.85);
+  vec3 ambient = alb * hemiAmb * ao;
+  vec3 lightning = alb * vec3(0.55, 0.66, 0.98) * uFlash * (0.35 + 0.65 * vT);
 
-  vec3 c = alb * (skyAmb * ao * 1.08 + sunCol * light * (dif + trans) * ao);
-  c += vec3(0.12, 0.44, 0.05) * spec * light * day * rainDim * vT * vT * 0.85;
-  c = mix(c, uMid * 0.85 * mix(0.55, 1.5, vP) * mix(0.12, 1.0, day), smoothstep(32.0, 165.0, dist) * 0.48);
-  c += sunCol * min(D * F, 1.5) * light * vT * (0.24 + uRain * 0.32);
+  vec3 c = ambient + direct * (0.38 + 0.62 * ao) + specCol + lightning;
 
-  float fog = 1.0 - exp(-dist * dist * 0.000006);
-  vec3 fogCol = mix(vec3(0.02, 0.04, 0.07), mix(vec3(0.42, 0.58, 0.72), vec3(0.58, 0.38, 0.28), sunset), day);
-  c = mix(c, fogCol, clamp(fog, 0.0, 0.55));
+  // Distance blend to prevent moire aliasing on far hills
+  vec3 farCol = (uMid * (hemiAmb * 0.85 + lightCol * slopeSh * cldSh * 0.45));
+  c = mix(c, farCol, smoothstep(38.0, 175.0, dist) * 0.46);
+
+  // Atmospheric aerial perspective fog matched to Day / Evening / Night
+  float fog = 1.0 - exp(-dist * dist * 0.0000055);
+  vec3 fogCol = mix(vec3(0.015, 0.032, 0.062), mix(vec3(0.42, 0.58, 0.74), vec3(0.62, 0.36, 0.24), eveF), dayF);
+  fogCol = mix(fogCol, vec3(0.14, 0.17, 0.21) * (0.08 + 0.92 * dayF), uRain * 0.75);
+  c = mix(c, fogCol, clamp(fog, 0.0, 0.58));
 
   o = vec4(c, 1.0);
 }
@@ -297,6 +344,7 @@ export class GrassSystem {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFB);
@@ -393,8 +441,8 @@ export class GrassSystem {
     if (!this.sky?.state?.paused) this.time += dt;
   }
 
-  private buildLightMatrix(sun: number[], camPos: number[]): Float32Array {
-    const F = [-sun[0], -sun[1], -sun[2]];
+  private buildLightMatrix(lightDir: number[], camPos: number[]): Float32Array {
+    const F = [-lightDir[0], -lightDir[1], -lightDir[2]];
     const l = Math.hypot(F[2], F[0]) || 1;
     const R = [-F[2] / l, 0, F[0] / l];
     const U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]];
@@ -406,7 +454,9 @@ export class GrassSystem {
   private bindCommon(P: Program, vp: Float32Array, cam: any, landTex: WebGLTexture, metaTex: WebGLTexture): void {
     const gl = this.gl;
     const sun = this.sky?.state?.sun ?? [0.4, 0.7, 0.5];
+    const moon = this.sky?.state?.moon ?? [-0.4, 0.5, -0.5];
     const rain = this.sky?.state?.rain ?? 0;
+    const flash = this.sky?.state?.flash ?? 0;
     const windAng = this.sky?.state?.windAngle ?? 0.52;
     const wNorm = Math.max(0.05, Math.min(this.windSpeed / 10.0, 2.2));
     const c = PRESETS[this.preset];
@@ -415,14 +465,17 @@ export class GrassSystem {
     gl.uniformMatrix4fv(P.u("uVP"), false, vp);
     gl.uniformMatrix4fv(P.u("uLVP"), false, this.lightVP);
     gl.uniform3fv(P.u("uSun"), sun);
+    gl.uniform3fv(P.u("uMoon"), moon);
     gl.uniform3fv(P.u("uCam"), cam.pos);
     gl.uniform3fv(P.u("uCamFwd"), cam.fwd);
     gl.uniform2f(P.u("uWindDir"), Math.cos(windAng), Math.sin(windAng));
     gl.uniform1f(P.u("uTime"), this.time);
     gl.uniform1f(P.u("uWind"), wNorm);
     gl.uniform1f(P.u("uRain"), rain);
+    gl.uniform1f(P.u("uFlash"), flash);
     gl.uniform1f(P.u("uLandSize"), this.landSize);
     gl.uniform1f(P.u("uShadowOn"), this.shadowOn);
+    gl.uniform1f(P.u("uSmSize"), this.smSize);
     gl.uniform3fv(P.u("uBase"), c.base);
     gl.uniform3fv(P.u("uMid"), c.mid);
     gl.uniform3fv(P.u("uTip"), c.tip);
@@ -441,12 +494,15 @@ export class GrassSystem {
 
   renderShadow(cam: any, landTex: WebGLTexture, metaTex: WebGLTexture): void {
     const sun = this.sky?.state?.sun ?? [0.4, 0.7, 0.5];
-    if (sun[1] < 0.06) {
+    const moon = this.sky?.state?.moon ?? [-0.4, 0.5, -0.5];
+    const activeLight = sun[1] > -0.03 ? sun : moon;
+
+    if (activeLight[1] < 0.05) {
       this.shadowOn = 0;
       return;
     }
     this.shadowOn = 1;
-    this.lightVP = this.buildLightMatrix(sun, cam.pos);
+    this.lightVP = this.buildLightMatrix(activeLight, cam.pos);
 
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFB);

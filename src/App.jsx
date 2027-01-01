@@ -23,11 +23,11 @@ if (typeof window !== "undefined") {
 
 const STYLES = `
 *{box-sizing:border-box}
-html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
-.ev-root{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;background:#071420}
-.ev-root canvas{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.ev-root canvas.aerial{cursor:grab}
-.ev-root canvas.aerial:active{cursor:grabbing}
+html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+.ev-root{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#071420}
+.ev-root>canvas.ev-gl{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.ev-root>canvas.ev-gl.aerial{cursor:grab}
+.ev-root>canvas.ev-gl.aerial:active{cursor:grabbing}
 .ev-load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 40%,#0d2538,#061019);z-index:20;transition:opacity .45s}
 .ev-load.done{opacity:0;pointer-events:none}
 .ev-bar{width:220px;height:5px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden}
@@ -38,6 +38,11 @@ html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;overflow:hidden;bac
 .ev-rotate p{margin:0;font-size:15px;font-weight:500;letter-spacing:.2px;color:#eef6fa}
 .ev-rotate span{font-size:12px;opacity:.72}
 @keyframes evRot{0%,20%{transform:rotate(0deg)}50%,70%{transform:rotate(-90deg)}100%{transform:rotate(0deg)}}
+.ev-map-wrap{position:fixed;top:14px;left:14px;width:154px;height:154px;border-radius:50%;padding:4px;background:rgba(5,14,22,.72);border:2px solid rgba(255,255,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.55),inset 0 0 12px rgba(0,0,0,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:14;cursor:pointer;touch-action:manipulation;transition:transform .15s,border-color .2s}
+.ev-map-wrap:hover{border-color:rgba(124,216,255,.7)}
+.ev-map-wrap:active{transform:scale(.97)}
+.ev-map-wrap canvas{display:block;width:100%;height:100%;border-radius:50%}
+.ev-map-tag{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:rgba(238,246,250,.78);text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
 .ev-joy{position:fixed;left:18px;bottom:86px;width:96px;height:96px;border-radius:50%;background:rgba(6,16,24,.42);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;display:none;z-index:10}
 .ev-joy>i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(77,208,184,.58);border:1px solid rgba(255,255,255,.5);pointer-events:none}
 @media(pointer:coarse),(max-width:900px){.ev-joy{display:block}}
@@ -53,7 +58,7 @@ html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;overflow:hidden;bac
 .ev-ui input[type=range]{width:64px;accent-color:#4dd0b8}
 .ev-ui input[type=checkbox]{accent-color:#4dd0b8}
 .ev-info{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.92;font-size:11.5px}
-@media(max-width:760px){.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:108px;width:88px;height:88px}}
+@media(max-width:760px),(max-height:500px){.ev-map-wrap{top:10px;left:10px;width:116px;height:116px}.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:94px;width:84px;height:84px}}
 `;
 
 const BDOWN_FS = `#version 300 es
@@ -171,6 +176,7 @@ export default function App() {
     root: useRef(null), canvas: useRef(null), ui: useRef(null), info: useRef(null),
     load: useRef(null), loadTxt: useRef(null), loadBar: useRef(null), rotate: useRef(null),
     joy: useRef(null), joyKnob: useRef(null),
+    mapWrap: useRef(null), mapCanvas: useRef(null), mapTag: useRef(null),
     hour: useRef(null), wind: useRef(null), clarity: useRef(null), storm: useRef(null),
     walk: useRef(null), aerial: useRef(null), ah: useRef(null), rst: useRef(null)
   };
@@ -178,6 +184,7 @@ export default function App() {
   useEffect(() => {
     const canvas = refs.canvas.current, rootEl = refs.root.current, uiEl = refs.ui.current;
     const joyEl = refs.joy.current, joyKnob = refs.joyKnob.current, rotEl = refs.rotate.current;
+    const mapWrap = refs.mapWrap.current, mapCanvas = refs.mapCanvas.current;
     if (!canvas || !rootEl || !uiEl) return;
 
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, powerPreference: "high-performance" });
@@ -291,11 +298,14 @@ export default function App() {
         landH.set(landTmp);
       }
       const inv2 = 1 / (2 * (LAND_SIZE / LAND_N));
+      let peakH = -999, peakX = 0, peakZ = 0;
       for (let y = 0; y < LAND_N; y++) {
         const ym = Math.max(y - 1, 0) * LAND_N, yc = y * LAND_N, yp = Math.min(y + 1, LAND_N - 1) * LAND_N;
+        const wz = ((y + 0.5) / LAND_N) * LAND_SIZE - half;
         for (let x = 0; x < LAND_N; x++) {
-          const i = yc + x;
-          landPack[4 * i] = landH[i];
+          const i = yc + x, h = landH[i];
+          if (h > peakH) { peakH = h; peakX = ((x + 0.5) / LAND_N) * LAND_SIZE - half; peakZ = wz; }
+          landPack[4 * i] = h;
           landPack[4 * i + 1] = (landH[yc + Math.min(x + 1, LAND_N - 1)] - landH[yc + Math.max(x - 1, 0)]) * inv2;
           landPack[4 * i + 2] = (landH[yp + x] - landH[ym + x]) * inv2;
           landPack[4 * i + 3] = beachTop[i];
@@ -449,6 +459,176 @@ export default function App() {
       gl.bindTexture(gl.TEXTURE_2D, metaTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, META_N, META_N, gl.RGBA, gl.UNSIGNED_BYTE, metaData);
 
+      // ---- Pre-render GTA-style Minimap Terrain Texture ----
+      const MAP_RES = 384;
+      const mapBase = document.createElement("canvas");
+      mapBase.width = MAP_RES; mapBase.height = MAP_RES;
+      const mbCtx = mapBase.getContext("2d");
+      const mbImg = mbCtx.createImageData(MAP_RES, MAP_RES);
+      const mbData = mbImg.data;
+      for (let py = 0; py < MAP_RES; py++) {
+        const ly = Math.min(LAND_N - 1, Math.floor((py / MAP_RES) * LAND_N));
+        const my = Math.min(META_N - 1, Math.floor((py / MAP_RES) * META_N));
+        for (let px = 0; px < MAP_RES; px++) {
+          const lx = Math.min(LAND_N - 1, Math.floor((px / MAP_RES) * LAND_N));
+          const mx = Math.min(META_N - 1, Math.floor((px / MAP_RES) * META_N));
+          const li = (ly * LAND_N + lx) * 4;
+          const h = landPack[li], gx = landPack[li + 1], gz = landPack[li + 2], bTop = landPack[li + 3];
+          const pathVal = metaData[(my * META_N + mx) * 4 + 1] / 255;
+          const shade = clamp(1.0 + (-gx * 0.55 - gz * 0.45) * 0.48, 0.65, 1.32);
+          let r, g, b;
+          if (h < -6) {
+            const t = clamp((-h - 6) / 40, 0, 1);
+            r = lerp(16, 8, t); g = lerp(52, 26, t); b = lerp(78, 46, t);
+          } else if (h < 0) {
+            const t = clamp(-h / 6, 0, 1);
+            r = lerp(42, 16, t); g = lerp(132, 52, t); b = lerp(148, 78, t);
+          } else if (h < bTop + 0.35) {
+            r = 212 * shade; g = 192 * shade; b = 144 * shade;
+          } else if (h < 22) {
+            const t = clamp((h - bTop) / 20, 0, 1);
+            r = lerp(62, 46, t) * shade; g = lerp(124, 96, t) * shade; b = lerp(66, 52, t) * shade;
+          } else {
+            const t = clamp((h - 22) / 42, 0, 1);
+            r = lerp(74, 152, t) * shade; g = lerp(102, 148, t) * shade; b = lerp(72, 142, t) * shade;
+          }
+          if (h > 0 && pathVal > 0.25) {
+            const pt = clamp((pathVal - 0.25) * 1.4, 0, 0.85);
+            r = lerp(r, 198, pt); g = lerp(g, 174, pt); b = lerp(b, 132, pt);
+          }
+          if (h > 1.5 && (Math.abs((h % 10) - 0.3) < 0.32)) {
+            r *= 0.84; g *= 0.84; b *= 0.84;
+          }
+          if (Math.abs(h) < 0.22) { r = 135; g = 205; b = 212; }
+          const oi = (py * MAP_RES + px) * 4;
+          mbData[oi] = clamp(Math.round(r), 0, 255);
+          mbData[oi + 1] = clamp(Math.round(g), 0, 255);
+          mbData[oi + 2] = clamp(Math.round(b), 0, 255);
+          mbData[oi + 3] = 255;
+        }
+      }
+      mbCtx.putImageData(mbImg, 0, 0);
+
+      const mapPois = [
+        { x: SPOT_X, z: SPOT_Z, color: "#4dd0b8", label: "S" },
+        { x: beachPt[0], z: beachPt[1], color: "#7cd8ff", label: "B" },
+        { x: peakX, z: peakZ, color: "#ffb74d", label: "▲" }
+      ];
+      let mapZoomMode = 0; // 0 = close radar, 1 = wide island view
+      const mapZooms = [2.65, 1.05];
+      const onMapClick = e => {
+        e.stopPropagation();
+        mapZoomMode = 1 - mapZoomMode;
+        if (refs.mapTag.current) refs.mapTag.current.textContent = mapZoomMode === 0 ? "Radar" : "Island";
+      };
+      if (mapWrap) mapWrap.addEventListener("click", onMapClick);
+
+      const drawMinimap = (wx, wz, heading) => {
+        if (!mapCanvas) return;
+        const rect = mapCanvas.getBoundingClientRect();
+        const sz = Math.max(80, Math.round(rect.width * Math.min(window.devicePixelRatio || 1, 2)));
+        if (mapCanvas.width !== sz || mapCanvas.height !== sz) {
+          mapCanvas.width = sz; mapCanvas.height = sz;
+        }
+        const ctx = mapCanvas.getContext("2d");
+        const r = sz * 0.5;
+        const zoom = mapZooms[mapZoomMode] * (sz / MAP_RES);
+        const mx = (wx / LAND_SIZE + 0.5) * MAP_RES;
+        const mz = (wz / LAND_SIZE + 0.5) * MAP_RES;
+
+        ctx.save();
+        ctx.clearRect(0, 0, sz, sz);
+        ctx.beginPath();
+        ctx.arc(r, r, r - 1, 0, Math.PI * 2);
+        ctx.clip();
+
+        ctx.fillStyle = "#081a2e";
+        ctx.fillRect(0, 0, sz, sz);
+
+        // Rotate world map around player so player's facing direction is always UP
+        ctx.save();
+        ctx.translate(r, r);
+        ctx.rotate(-heading);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-mx, -mz);
+        ctx.drawImage(mapBase, 0, 0);
+
+        // POI Blips
+        for (const p of mapPois) {
+          const pxm = (p.x / LAND_SIZE + 0.5) * MAP_RES;
+          const pzm = (p.z / LAND_SIZE + 0.5) * MAP_RES;
+          ctx.save();
+          ctx.translate(pxm, pzm);
+          ctx.rotate(heading);
+          ctx.scale(1 / zoom, 1 / zoom);
+          ctx.beginPath();
+          ctx.arc(0, 0, sz * 0.048, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(6,16,25,0.85)";
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = p.color;
+          ctx.stroke();
+          ctx.fillStyle = p.color;
+          ctx.font = `bold ${Math.round(sz * 0.062)}px system-ui,sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(p.label, 0, 0.5);
+          ctx.restore();
+        }
+        ctx.restore();
+
+        // GTA FOV Vision Cone pointing UP
+        const coneGrad = ctx.createRadialGradient(r, r, 2, r, r, r * 0.62);
+        coneGrad.addColorStop(0, "rgba(255,255,255,0.34)");
+        coneGrad.addColorStop(1, "rgba(255,255,255,0.0)");
+        ctx.beginPath();
+        ctx.moveTo(r, r);
+        ctx.arc(r, r, r * 0.62, -Math.PI * 0.5 - 0.52, -Math.PI * 0.5 + 0.52);
+        ctx.closePath();
+        ctx.fillStyle = coneGrad;
+        ctx.fill();
+
+        // Subtle radar range ring
+        ctx.beginPath();
+        ctx.arc(r, r, r * 0.55, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Player Chevron Blip (center, always pointing UP)
+        const s = sz * 0.055;
+        ctx.beginPath();
+        ctx.moveTo(r, r - s * 1.45);
+        ctx.lineTo(r + s * 1.05, r + s * 1.05);
+        ctx.lineTo(r, r + s * 0.45);
+        ctx.lineTo(r - s * 1.05, r + s * 1.05);
+        ctx.closePath();
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = "#061019";
+        ctx.stroke();
+
+        // Orbiting North ("N") Badge on bezel
+        const nr = r - sz * 0.095;
+        const nx = r - Math.sin(heading) * nr;
+        const ny = r - Math.cos(heading) * nr;
+        ctx.beginPath();
+        ctx.arc(nx, ny, sz * 0.072, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(8,18,28,0.92)";
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "#ff6b6b";
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `700 ${Math.round(sz * 0.082)}px system-ui,sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("N", nx, ny + 0.5);
+
+        ctx.restore();
+      };
+
       // ---- Player (Walker) & Audio (Ambience) Adapters ----
       const camNear = 0.2, camFar = 26000;
       const threeCam = new THREE.PerspectiveCamera(60, window.innerWidth / Math.max(window.innerHeight, 1), camNear, camFar);
@@ -508,7 +688,7 @@ export default function App() {
             if (isMobile && screen.orientation && screen.orientation.lock) {
               screen.orientation.lock("landscape").catch(() => {});
             }
-            setTimeout(resize, 120);
+            scheduleResize();
           }).catch(() => {});
         } else if (isMobile && screen.orientation && screen.orientation.lock) {
           screen.orientation.lock("landscape").catch(() => {});
@@ -548,21 +728,23 @@ export default function App() {
         matVP.set(tmpVP.elements);
       };
 
-      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 1, viewH = 1, avgFps = 60, resizeTimer = null;
+      let sceneFBO = null, bloomD = [], bloomU = [], viewW = 0, viewH = 0, avgFps = 60;
+      const resizeTimers = [];
       const updateRotateOverlay = (w, h) => {
         if (!rotEl) return;
-        const portrait = isMobile && h > w;
-        rotEl.classList.toggle("show", portrait);
+        rotEl.classList.toggle("show", isMobile && h > w);
       };
-      const resize = () => {
-        const dpr = window.devicePixelRatio || 1;
-        const w = Math.max(1, Math.round(window.visualViewport ? window.visualViewport.width : window.innerWidth));
-        const h = Math.max(1, Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight));
+      const resize = (force = false) => {
+        const rect = rootEl.getBoundingClientRect();
+        const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
+        const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
         updateRotateOverlay(w, h);
-        viewW = Math.max(1, Math.floor(w * dpr));
-        viewH = Math.max(1, Math.floor(h * dpr));
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        const nw = Math.max(1, Math.floor(w * dpr));
+        const nh = Math.max(1, Math.floor(h * dpr));
+        if (!force && sceneFBO && nw === viewW && nh === viewH) return;
+        viewW = nw; viewH = nh;
         canvas.width = viewW; canvas.height = viewH;
-        canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
         threeCam.aspect = w / Math.max(h, 1);
         threeCam.updateProjectionMatrix();
         freeFBO(sceneFBO); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
@@ -571,31 +753,38 @@ export default function App() {
         let bw = viewW, bh = viewH;
         for (let i = 0; i < BLV; i++) { bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1); bloomD.push(makeFBO(bw, bh)); bloomU.push(makeFBO(bw, bh)); }
       };
-      const onOrientationOrFs = () => {
+      const scheduleResize = () => {
+        resizeTimers.forEach(t => clearTimeout(t));
+        resizeTimers.length = 0;
+        window.scrollTo(0, 0);
         resize();
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          resize();
+        resizeTimers.push(setTimeout(() => { window.scrollTo(0, 0); resize(); }, 140));
+        resizeTimers.push(setTimeout(() => {
+          window.scrollTo(0, 0);
+          resize(true);
           if (isMobile && window.innerWidth > window.innerHeight && !document.fullscreenElement) {
             enterFullscreenAndLock();
           }
-        }, 180);
+        }, 380));
       };
-      resize();
-      window.addEventListener("resize", resize);
-      window.addEventListener("orientationchange", onOrientationOrFs);
-      document.addEventListener("fullscreenchange", onOrientationOrFs);
-      document.addEventListener("webkitfullscreenchange", onOrientationOrFs);
-      if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+      resize(true);
+      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
+      if (ro) ro.observe(rootEl);
+      window.addEventListener("resize", scheduleResize);
+      window.addEventListener("orientationchange", scheduleResize);
+      if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", scheduleResize);
+      document.addEventListener("fullscreenchange", scheduleResize);
+      document.addEventListener("webkitfullscreenchange", scheduleResize);
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", scheduleResize);
 
       const st = { autoWalk: false, autoHide: true, aerial: false };
       const orbit = {
-        yaw: 0.72, pitch: 0.40, dist: 420,
+        yaw: 0.72, pitch: 0.36, dist: 420,
         tx: 0, ty: 20, tz: 0,
         pointers: new Map(), pinchDist: 0
       };
       const resetOrbit = () => {
-        orbit.yaw = 0.72; orbit.pitch = 0.40; orbit.dist = 420;
+        orbit.yaw = 0.72; orbit.pitch = 0.36; orbit.dist = 420;
         orbit.tx = 0; orbit.ty = 20; orbit.tz = 0;
         orbit.pointers.clear(); orbit.pinchDist = 0;
       };
@@ -633,7 +822,24 @@ export default function App() {
       schedHide();
 
       const joy = { id: null, x: 0, y: 0 };
+      const lookKeys = { up: false, down: false, left: false, right: false };
       let lookPtr = null;
+
+      const onLookKeyDown = e => {
+        if (e.code === "ArrowUp") lookKeys.up = true;
+        else if (e.code === "ArrowDown") lookKeys.down = true;
+        else if (e.code === "ArrowLeft") lookKeys.left = true;
+        else if (e.code === "ArrowRight") lookKeys.right = true;
+      };
+      const onLookKeyUp = e => {
+        if (e.code === "ArrowUp") lookKeys.up = false;
+        else if (e.code === "ArrowDown") lookKeys.down = false;
+        else if (e.code === "ArrowLeft") lookKeys.left = false;
+        else if (e.code === "ArrowRight") lookKeys.right = false;
+      };
+      window.addEventListener("keydown", onLookKeyDown);
+      window.addEventListener("keyup", onLookKeyUp);
+
       const setJoy = (cx, cy) => {
         if (!joyEl || !joyKnob) return;
         const r = joyEl.getBoundingClientRect(), maxR = r.width * 0.36;
@@ -661,6 +867,7 @@ export default function App() {
 
       const onCanvasDown = e => {
         if (st.aerial) {
+          try { canvas.setPointerCapture(e.pointerId); } catch {}
           orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (orbit.pointers.size === 2) {
             const pts = [...orbit.pointers.values()];
@@ -668,7 +875,10 @@ export default function App() {
           }
           return;
         }
-        if (e.pointerType !== "mouse") lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        if (document.pointerLockElement !== canvas) {
+          try { canvas.setPointerCapture(e.pointerId); } catch {}
+          lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        }
       };
       const onCanvasMove = e => {
         if (st.aerial) {
@@ -678,7 +888,7 @@ export default function App() {
           prev.x = e.clientX; prev.y = e.clientY;
           if (orbit.pointers.size === 1) {
             orbit.yaw -= dx * 0.0055;
-            orbit.pitch = clamp(orbit.pitch + dy * 0.0045, 0.08, 1.46);
+            orbit.pitch = clamp(orbit.pitch + dy * 0.0048, -0.65, 1.48);
           } else if (orbit.pointers.size === 2) {
             const pts = [...orbit.pointers.values()];
             const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -690,11 +900,14 @@ export default function App() {
           return;
         }
         if (!lookPtr || e.pointerId !== lookPtr.id) return;
-        walker.yaw -= (e.clientX - lookPtr.x) * 0.0042;
-        walker.pitch = clamp(walker.pitch - (e.clientY - lookPtr.y) * 0.0042, -1.35, 1.35);
+        const dx = e.clientX - lookPtr.x;
+        const dy = e.clientY - lookPtr.y;
+        walker.yaw -= dx * 0.0048;
+        walker.pitch = clamp(walker.pitch - dy * 0.0048, -1.48, 1.48);
         lookPtr.x = e.clientX; lookPtr.y = e.clientY;
       };
       const onCanvasUp = e => {
+        try { if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId); } catch {}
         if (orbit.pointers.has(e.pointerId)) {
           orbit.pointers.delete(e.pointerId);
           orbit.pinchDist = 0;
@@ -761,12 +974,17 @@ export default function App() {
 
       disposers.push(() => {
         clearTimeout(hideTimer);
-        clearTimeout(resizeTimer);
-        window.removeEventListener("resize", resize);
-        window.removeEventListener("orientationchange", onOrientationOrFs);
-        document.removeEventListener("fullscreenchange", onOrientationOrFs);
-        document.removeEventListener("webkitfullscreenchange", onOrientationOrFs);
-        if (window.visualViewport) window.visualViewport.removeEventListener("resize", resize);
+        resizeTimers.forEach(t => clearTimeout(t));
+        if (ro) ro.disconnect();
+        if (mapWrap) mapWrap.removeEventListener("click", onMapClick);
+        window.removeEventListener("resize", scheduleResize);
+        window.removeEventListener("orientationchange", scheduleResize);
+        if (screen.orientation && screen.orientation.removeEventListener) screen.orientation.removeEventListener("change", scheduleResize);
+        document.removeEventListener("fullscreenchange", scheduleResize);
+        document.removeEventListener("webkitfullscreenchange", scheduleResize);
+        if (window.visualViewport) window.visualViewport.removeEventListener("resize", scheduleResize);
+        window.removeEventListener("keydown", onLookKeyDown);
+        window.removeEventListener("keyup", onLookKeyUp);
         gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
         wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI));
         uiEl.removeEventListener("input", wakeUI);
@@ -788,13 +1006,26 @@ export default function App() {
       const frame = now => {
         if (!alive) return;
         rafId = requestAnimationFrame(frame);
-        if (ctxLost) return;
+        if (ctxLost || !sceneFBO) return;
         const dt = Math.min((now - lastT) / 1000, 0.05); lastT = now;
         if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
         if (joy.id !== null) {
           walker.keys.KeyW = joy.y > 0.25; walker.keys.KeyS = joy.y < -0.25;
           walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25;
+        }
+
+        // Arrow-key smooth camera look (up/down/left/right)
+        const keyPitch = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0);
+        const keyYaw = (lookKeys.left ? 1 : 0) - (lookKeys.right ? 1 : 0);
+        if (keyPitch !== 0 || keyYaw !== 0) {
+          if (st.aerial) {
+            orbit.yaw += keyYaw * 1.35 * dt;
+            orbit.pitch = clamp(orbit.pitch - keyPitch * 1.15 * dt, -0.65, 1.48);
+          } else {
+            walker.yaw += keyYaw * 1.65 * dt;
+            walker.pitch = clamp(walker.pitch + keyPitch * 1.35 * dt, -1.48, 1.48);
+          }
         }
 
         sky.update(dt, d => sea.playThunder(d));
@@ -814,15 +1045,22 @@ export default function App() {
             const cosP = Math.cos(orbit.pitch), sinP = Math.sin(orbit.pitch);
             const cx = orbit.tx + Math.sin(orbit.yaw) * cosP * orbit.dist;
             const cz = orbit.tz + Math.cos(orbit.yaw) * cosP * orbit.dist;
-            const cy = Math.max(orbit.ty + sinP * orbit.dist, sampleH(cx, cz) + 10);
+            const minCamY = Math.max(sampleH(cx, cz), 0) + 6;
+            const cy = Math.max(orbit.ty + sinP * orbit.dist, minCamY);
+            const skyTilt = orbit.pitch < 0 ? Math.sin(-orbit.pitch) * orbit.dist * 1.25 : 0;
             threeCam.position.set(cx, cy, cz);
-            threeCam.lookAt(orbit.tx, orbit.ty, orbit.tz);
-          } else if (st.autoWalk) {
-            walker.keys.KeyW = true;
-            walker.keys.ShiftLeft = true;
-            walker.update(dt);
+            threeCam.lookAt(orbit.tx, orbit.ty + skyTilt, orbit.tz);
           } else {
+            if (st.autoWalk) {
+              walker.keys.KeyW = true;
+              walker.keys.ShiftLeft = true;
+            }
             walker.update(dt);
+            // Guarantee full up/down pitch freedom after walker.update
+            walker.pitch = clamp(walker.pitch, -1.48, 1.48);
+            threeCam.rotation.order = "YXZ";
+            threeCam.rotation.y = walker.yaw;
+            threeCam.rotation.x = walker.pitch;
           }
         }
         syncCamera();
@@ -830,6 +1068,10 @@ export default function App() {
         const px = st.aerial ? orbit.tx : walker.pos.x;
         const pz = st.aerial ? orbit.tz : walker.pos.z;
         const lInf = sampleLand(px, pz), landY = lInf.h;
+
+        // Update GTA Radar Minimap
+        const heading = Math.atan2(cam.fwd[0], -cam.fwd[2]);
+        drawMinimap(px, pz, heading);
 
         const seaProx = st.aerial ? 0.85 : 1 - smoothstep(0.5, 14.0, landY);
         ambience.setLayerTrim("birds", lerp(0, -24, seaProx));
@@ -936,7 +1178,11 @@ export default function App() {
         <p>Rotate your phone to landscape</p>
         <span>Full screen activates automatically</span>
       </div>
-      <canvas ref={refs.canvas} />
+      <canvas className="ev-gl" ref={refs.canvas} />
+      <div className="ev-map-wrap" ref={refs.mapWrap} title="Click to toggle Radar / Island zoom">
+        <canvas ref={refs.mapCanvas} />
+        <span className="ev-map-tag" ref={refs.mapTag}>Radar</span>
+      </div>
       <div className="ev-joy" ref={refs.joy}><i ref={refs.joyKnob} /></div>
       <div className="ev-ui" ref={refs.ui}>
         <button data-h="13.8">Day</button>
