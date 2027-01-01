@@ -231,6 +231,10 @@ void main() {
     float vig = 1.0 - 0.25 * dot(tuv - 0.5, tuv - 0.5);
     emissive = tvCol * vig * 1.15;
     alb = vec3(0.02);
+  } else if (matId == 9) {
+    // Always-on warm glowing bulb (Day, Sunset & Night)
+    emissive = vec3(2.85, 2.35, 1.55);
+    alb = vec3(1.0);
   } else if (matId == 8 && uEmissive.r > 0.5) {
     // Volumetric-style 3D turbulent fire shader
     float h = clamp((vL.y + 0.16) / 0.36, 0.0, 1.0);

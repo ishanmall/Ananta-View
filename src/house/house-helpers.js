@@ -167,7 +167,7 @@ export function buildHouseMeshes() {
   [1, 3, 5].forEach(i => {
     const z = 5.9 + i * 1.25;
     opaque.addBox(0.08, 0.7, 0.08, 0.3, 0.35, z, PAL.metal, 6.28);
-    opaque.addBox(0.2, 0.18, 0.2, 0.3, 0.77, z, PAL.lamp, 0.20);
+    opaque.addBox(0.2, 0.18, 0.2, 0.3, 0.77, z, PAL.lamp, 9.10);
   });
 
   opaque.addBox(3.2, 0.45, 0.8, 3.2, 0.22, 5.6, PAL.concrete, 4.82);
@@ -327,6 +327,82 @@ export function buildHouseMeshes() {
   for (const px of [1.95, 2.8, 3.65]) {
     opaque.addBox(0.02, 1.15, 0.02, px, 2.8, -2.55, PAL.metal, 6.28);
     opaque.addCone(0.20, 0.22, px, 2.20, -2.55, PAL.brass, 6.22, 14);
+    opaque.addSphere(0.068, px, 2.10, -2.55, PAL.lamp, 9.10, 10);
+  }
+
+  
+  // ananta-ground-bulbs: recessed ceiling bulbs across the entire ground floor (always on)
+  const gfBulbs = [
+    // Living room
+    [1.8, 0.6], [4.2, 0.6], [1.8, 3.0], [4.2, 3.0],
+    // Entryway & central hall
+    [-0.9, 3.8], [-0.9, 1.4], [-2.8, 3.4], [-2.8, 0.8],
+    // Kitchen & rear hallway
+    [1.4, -3.8], [4.4, -3.8], [-1.2, -3.2], [-3.8, -3.6]
+  ];
+  for (const [bx, bz] of gfBulbs) {
+    opaque.addBox(0.22, 0.04, 0.22, bx, 3.21, bz, PAL.metal, 6.26);
+    opaque.addSphere(0.075, bx, 3.16, bz, PAL.lamp, 9.10, 10);
+  }
+
+  
+  // ananta-extra-bulbs: dense always-on bulbs across ground floor, 2nd floor, balcony, patio & pool
+  const addCeilingBulb = (bx, by, bz, r = 0.075) => {
+    opaque.addBox(0.22, 0.04, 0.22, bx, by, bz, PAL.metal, 6.26);
+    opaque.addSphere(r, bx, by - 0.05, bz, PAL.lamp, 9.10, 10);
+  };
+  const addWallSconce = (bx, by, bz, dx = 0, dz = 0) => {
+    opaque.addBox(0.14, 0.26, 0.14, bx, by, bz, PAL.metal, 6.26);
+    opaque.addSphere(0.08, bx + dx, by, bz + dz, PAL.lamp, 9.10, 10);
+  };
+
+  // Extra Ground Floor ceiling bulbs (y = 3.21)
+  const extraGf = [
+    [0.2, 4.2], [3.0, 4.2], [5.2, 4.2],
+    [0.2, 1.8], [3.0, 1.8], [5.2, 1.8],
+    [0.2, -0.8], [3.0, -0.8], [5.2, -0.8],
+    [-4.6, 3.8], [-4.6, 1.6], [-4.6, -1.0], [-4.6, -3.6],
+    [-2.4, -2.0], [2.8, -4.3], [5.1, -3.2]
+  ];
+  for (const [bx, bz] of extraGf) addCeilingBulb(bx, 3.21, bz, 0.078);
+
+  // Ground Floor wall sconces & front porch entrance lights
+  addWallSconce(-5.80, 2.25, 3.2, 0.08, 0);
+  addWallSconce(-5.80, 2.25, -3.4, 0.08, 0);
+  addWallSconce(5.80, 2.25, 3.6, -0.08, 0);
+  addWallSconce(5.80, 2.25, -2.8, -0.08, 0);
+  addWallSconce(-1.75, 2.35, 5.18, 0, 0.08);
+  addWallSconce(-0.05, 2.35, 5.18, 0, 0.08);
+
+  // 2nd Floor ceiling bulbs (bedroom, study, bathroom, stairwell, hallway)
+  const f2Bulbs = [
+    [-4.6, -3.8], [-2.2, -3.8], [0.4, -3.8], [3.0, -3.8], [5.0, -3.8],
+    [-4.6, -1.2], [-2.2, -1.2], [0.4, -1.2], [3.0, -1.2], [5.0, -1.2],
+    [-4.6, 1.6],  [-2.2, 1.6],  [-0.4, 1.6], [2.8, 1.6],  [5.0, 1.6],
+    [-4.6, 3.9],  [-2.2, 3.9],  [-0.4, 3.9], [2.8, 3.9],  [5.0, 3.9]
+  ];
+  for (const [bx, bz] of f2Bulbs) addCeilingBulb(bx, 6.46, bz, 0.08);
+
+  // 2nd Floor Balcony ceiling & railing post bulbs
+  for (const bx of [-5.0, -3.5, -2.0, -0.5]) {
+    addCeilingBulb(bx, 6.42, 6.15, 0.075);
+    opaque.addBox(0.08, 0.08, 0.08, bx, 4.52, 7.28, PAL.metal, 6.26);
+    opaque.addSphere(0.065, bx, 4.60, 7.28, PAL.lamp, 9.10, 10);
+  }
+
+  // Rear patio deck & BBQ lights
+  for (const bx of [-4.6, -2.6, -0.6]) {
+    addWallSconce(bx, 2.85, -5.18, 0, -0.08);
+  }
+  for (const [bx, bz] of [[-5.6, -8.8], [-1.8, -8.8], [2.0, -8.8]]) {
+    opaque.addBox(0.08, 0.65, 0.08, bx, 0.32, bz, PAL.metal, 6.28);
+    opaque.addBox(0.18, 0.16, 0.18, bx, 0.72, bz, PAL.lamp, 9.10);
+  }
+
+  // Poolside bollard bulbs
+  for (const pz of [-2.4, 0.3, 3.0]) {
+    opaque.addBox(0.08, 0.60, 0.08, 11.75, 0.30, pz, PAL.metal, 6.28);
+    opaque.addBox(0.18, 0.16, 0.18, 11.75, 0.68, pz, PAL.lamp, 9.10);
   }
 
   // --- E. WALKABLE STAIRCASE & GLASS ELEVATOR ---
@@ -463,10 +539,6 @@ export function buildHouseMeshes() {
   blindBed.addBox(3.34, 1.62, 0.03, 0, -0.81, 0, PAL.blind, 0.86);
 
   const elevCab = new MeshBuilder();
-  elevCab.addBox(1.24, 0.08, 1.24, 0, 0.04, 0, PAL.marble, 3.14);
-  elevCab.addBox(1.24, 0.08, 1.24, 0, 2.32, 0, PAL.metal, 6.28);
-  elevCab.addBox(0.05, 2.24, 0.05, -0.58, 1.18, -0.58, PAL.metal, 6.28);
-  elevCab.addBox(0.05, 2.24, 0.05, 0.58, 1.18, -0.58, PAL.metal, 6.28);
 
   const fan = new MeshBuilder();
   fan.addBox(1.7, 0.03, 0.18, 0, 0, 0, PAL.walnut, 2.36);

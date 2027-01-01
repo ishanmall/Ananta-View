@@ -512,7 +512,7 @@ export class HouseSystem {
     this.setModel(u, -1.5, 0.04, 5.0, -this.frontP * 1.75);
     this.draw("frontDoor");
     this.setModel(u, -2.85, this.elevY, -1.1);
-    this.draw("elevCab");
+// removed lift car: this.draw("elevCab");
     gl.bindVertexArray(null);
   }
 
@@ -540,7 +540,7 @@ export class HouseSystem {
     gl.uniform1f(u.uFlash, s.flash);
     gl.uniform3f(u.uInteriorPos, this.origin.x + 2.2, this.origin.y + 3.2, this.origin.z + 0.5);
     gl.uniform3f(u.uInteriorCol, tc[0], tc[1], tc[2]);
-    gl.uniform1f(u.uInteriorInt, this.lightsOn ? 2.1 : 0.0);
+    gl.uniform1f(u.uInteriorInt, Math.max(0.95, this.lightsOn ? 2.1 : 0.0));
     gl.uniform1i(u.uShadowMap, 8);
     if (shadows) {
       gl.uniform1f(u.uHasShadow, 1);
@@ -572,7 +572,7 @@ export class HouseSystem {
     this.draw("blindBed");
 
     this.setModel(u, -2.85, this.elevY, -1.1);
-    this.draw("elevCab");
+// removed lift car: this.draw("elevCab");
 
     this.setModel(u, 3.0, 6.25, -2.6, this.fanAngle);
     this.draw("fan");
