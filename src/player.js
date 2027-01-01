@@ -424,8 +424,9 @@ export class Walker {
     cam.rotation.set(this._camPitch, this._camYaw, roll, 'YXZ');
     cam.updateMatrixWorld(true);
 
-    const nextFov = lerp(cam.fov, this._baseFov + this.runBlend * 3.0, response(5.0, dt));
-    if (Math.abs(nextFov - cam.fov) > 1e-3) { cam.fov = nextFov; cam.updateProjectionMatrix(); }
+    const targetFov = this._baseFov + this.runBlend * 2.5;
+    const nextFov = lerp(cam.fov, targetFov, response(14.0, dt));
+    if (Math.abs(nextFov - cam.fov) > 0.02) { cam.fov = nextFov; cam.updateProjectionMatrix(); }
   }
 
   get trailT() { this.terrain.sampleField(this.pos.x, this.pos.z, this._q); return this._q.t; }

@@ -226,7 +226,7 @@ export default function App() {
 
     const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const isMobile = false;
-    const LAND_N = 1024, META_N = 1024, LAND_SIZE = 1280, BLV = 5, SPOT_X = 68, SPOT_Z = 88;
+    const LAND_N = 1024, META_N = 1024, LAND_SIZE = 1280, BLV = 4, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
     const disposers = [];
 
@@ -777,7 +777,7 @@ export default function App() {
 
         let sceneFBO = null, msFbo = null, msColor = null, msDepth = null, bloomD = [], bloomU = [], viewW = 0, viewH = 0, avgFps = 60;
         const freeMS = () => { if (msFbo) gl.deleteFramebuffer(msFbo); if (msColor) gl.deleteRenderbuffer(msColor); if (msDepth) gl.deleteRenderbuffer(msDepth); msFbo = msColor = msDepth = null; };
-        const treeShadows = new ShadowMapRenderer(gl, Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096));
+        const treeShadows = new ShadowMapRenderer(gl, 2048);
 
         const resizeTimers = [];
         const updateRotateOverlay = (w, h) => { if (rotEl) rotEl.classList.toggle("show", isMobile && h > w); };
@@ -786,7 +786,7 @@ export default function App() {
           const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
           const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
           if (rotEl) rotEl.classList.toggle("show", isTouch && h > w); syncMapSize();
-          const dpr = Math.max(1, window.devicePixelRatio || 1);
+          const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
           const nw = Math.max(1, Math.floor(w * dpr)), nh = Math.max(1, Math.floor(h * dpr));
           if (!force && sceneFBO && nw === viewW && nh === viewH) return;
           viewW = nw; viewH = nh; canvas.width = viewW; canvas.height = viewH;
@@ -794,7 +794,7 @@ export default function App() {
           freeFBO(sceneFBO); freeMS(); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
           sceneFBO = makeFBO(viewW, viewH, true);
           const sup = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-          const msN = Math.min((sup && sup[0]) || 0, 8);
+          const msN = Math.min((sup && sup[0]) || 0, 4);
           if (msN > 1) {
             msFbo = gl.createFramebuffer(); msColor = gl.createRenderbuffer(); msDepth = gl.createRenderbuffer();
             gl.bindRenderbuffer(gl.RENDERBUFFER, msColor); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msN, gl.RGBA16F, viewW, viewH);
@@ -982,7 +982,7 @@ export default function App() {
           if (!alive) return;
           rafId = requestAnimationFrame(frame);
           if (ctxLost || !sceneFBO) return;
-          const dt = Math.min((now - lastT) / 1000, 0.05); lastT = now;
+          const dt = Math.min((now - lastT) / 1000, 0.033); lastT = now;
           if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
           if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.25; walker.keys.KeyS = joy.y < -0.25; walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25; }
@@ -1042,7 +1042,7 @@ export default function App() {
 
           const fIdx = frameIdx++, sSt = sky.state, Ldir = sSt.sun[1] > -0.03 ? sSt.sun : sSt.moon;
           const activeTreeShadows = Ldir[1] > 0.05 ? treeShadows : null;
-          if (true) {
+          if (fIdx % 3 === 0) {
             if (activeTreeShadows) {
               const shCenter = st.aerial ? [orbit.tx, 10, orbit.tz] : [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20];
               treeShadows.begin(Ldir, shCenter, st.aerial ? 460 : 54, st.aerial ? 720 : 160);
@@ -1050,7 +1050,7 @@ export default function App() {
               grass.setTreeShadow(treeShadows.tex, treeShadows.lightVP);
             } else grass.setTreeShadow(null, treeShadows.lightVP);
           }
-          grass.renderShadow(cam, landTex, metaTex);
+          if ((fIdx & 3) === 0) grass.renderShadow(cam, landTex, metaTex);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo || sceneFBO.fb);
           gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);
