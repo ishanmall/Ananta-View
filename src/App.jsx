@@ -43,17 +43,17 @@ html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;height:100vh;overfl
 .ev-map-wrap.open .ev-map-tag{bottom:-24px;font-size:12px}
 .ev-map-bar{position:fixed;top:182px;left:16px;display:flex;gap:6px;z-index:16}
 .ev-map-bar.open-bar{top:auto;bottom:76px;left:50%;transform:translateX(-50%);z-index:27}
-.ev-map-bar button{font:inherit;font-size:11.5px;color:#eef6fa;background:rgba(16,22,20,.84);border:1px solid rgba(255,255,255,.22);border-radius:7px;padding:4px 10px;cursor:pointer;backdrop-filter:blur(8px)}
+.ev-map-bar button{font:inherit;font-size:11.5px;color:#eef6fa;background:rgba(16,22,20,.88);border:1px solid rgba(255,255,255,.22);border-radius:7px;padding:4px 10px;cursor:pointer}
 .ev-map-bar button.active{background:rgba(77,208,184,.35);border-color:#4dd0b8}
 .ev-map-wrap{position:fixed;top:16px;left:16px;width:158px;height:158px;border-radius:50%;padding:3px;background:rgba(8,14,18,.82);border:2.5px solid rgba(255,255,255,.32);box-shadow:0 8px 28px rgba(0,0,0,.6),inset 0 0 14px rgba(0,0,0,.65);z-index:14;cursor:pointer;touch-action:manipulation;transition:transform .15s,border-color .2s}
 .ev-map-wrap:hover{border-color:rgba(124,216,255,.7)}
 .ev-map-wrap:active{transform:scale(.97)}
 .ev-map-wrap canvas{display:block;width:100%;height:100%;border-radius:50%}
 .ev-map-tag{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:rgba(238,246,250,.78);text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none}
-.ev-joy{position:fixed;left:18px;bottom:86px;width:96px;height:96px;border-radius:50%;background:rgba(6,16,24,.42);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;display:none;z-index:10}
+.ev-joy{position:fixed;left:18px;bottom:86px;width:96px;height:96px;border-radius:50%;background:rgba(6,16,24,.42);border:1px solid rgba(255,255,255,.22);touch-action:none;display:none;z-index:25}
 .ev-joy>i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(77,208,184,.58);border:1px solid rgba(255,255,255,.5);pointer-events:none}
 @media(pointer:coarse),(max-width:900px){.ev-joy{display:block}}
-.ev-menu-btn{position:fixed;top:16px;right:16px;width:42px;height:42px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(12,20,26,.82);border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 20px rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer;z-index:24;transition:background .15s,border-color .15s,transform .15s}
+.ev-menu-btn{position:fixed;top:16px;right:16px;width:42px;height:42px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(12,20,26,.88);border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer;z-index:24;transition:background .15s,border-color .15s,transform .15s}
 .ev-menu-btn:hover{background:rgba(24,38,48,.92);border-color:rgba(124,216,255,.6)}
 .ev-menu-btn:active{transform:scale(.95)}
 .ev-menu-btn i{display:block;width:18px;height:2px;border-radius:2px;background:#eef6fa}
@@ -788,7 +788,7 @@ export default function App() {
           const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
           const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
           if (rotEl) rotEl.classList.toggle("show", isTouch && h > w); syncMapSize();
-          const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+          const dpr = Math.min(isTouch ? 1.5 : 2, Math.max(1, window.devicePixelRatio || 1));
           const nw = Math.max(1, Math.floor(w * dpr)), nh = Math.max(1, Math.floor(h * dpr));
           if (!force && sceneFBO && nw === viewW && nh === viewH) return;
           viewW = nw; viewH = nh; canvas.width = viewW; canvas.height = viewH;
@@ -878,16 +878,49 @@ export default function App() {
 
         const setJoy = (cx, cy) => {
           if (!joyEl || !joyKnob) return;
-          const r = joy.rect || joyEl.getBoundingClientRect(), maxR = r.width * 0.36;
+          const r = joy.rect || joyEl.getBoundingClientRect(), maxR = Math.max(20, r.width * 0.38);
           let dx = cx - (r.left + r.width * 0.5), dy = cy - (r.top + r.height * 0.5);
           const d = Math.hypot(dx, dy); if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-          joy.x = dx / maxR; joy.y = -dy / maxR; joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+          joy.x = dx / maxR; joy.y = -dy / maxR;
+          joyKnob.style.transform = `translate3d(${dx}px,${dy}px,0)`;
         };
-        const resetJoy = () => { joy.id = null; joy.x = 0; joy.y = 0; joy.rect = null; if (joyKnob) joyKnob.style.transform = "translate(0,0)"; walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false; };
-        const onJoyDown = e => { e.stopPropagation(); joy.id = e.pointerId; joy.rect = joyEl.getBoundingClientRect(); joyEl.setPointerCapture(e.pointerId); setJoy(e.clientX, e.clientY); };
-        const onJoyMove = e => { if (e.pointerId === joy.id) { e.stopPropagation(); setJoy(e.clientX, e.clientY); } };
-        const onJoyUp = e => { if (e.pointerId === joy.id) { e.stopPropagation(); resetJoy(); } };
-        if (joyEl) { joyEl.addEventListener("pointerdown", onJoyDown); joyEl.addEventListener("pointermove", onJoyMove, { passive: true }); joyEl.addEventListener("pointerup", onJoyUp); joyEl.addEventListener("pointercancel", onJoyUp); }
+        const resetJoy = () => {
+          joy.id = null; joy.x = 0; joy.y = 0; joy.rect = null;
+          if (joyKnob) joyKnob.style.transform = "translate3d(0,0,0)";
+          walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false;
+        };
+        const onJoyTouchStart = e => {
+          e.preventDefault(); e.stopPropagation();
+          const t = e.changedTouches[0]; if (!t) return;
+          joy.id = t.identifier; joy.rect = joyEl.getBoundingClientRect();
+          setJoy(t.clientX, t.clientY);
+        };
+        const onJoyTouchMove = e => {
+          if (joy.id === null) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === joy.id) { e.preventDefault(); e.stopPropagation(); setJoy(t.clientX, t.clientY); break; }
+          }
+        };
+        const onJoyTouchEnd = e => {
+          if (joy.id === null) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === joy.id) { e.preventDefault(); e.stopPropagation(); resetJoy(); break; }
+          }
+        };
+        const onJoyDown = e => { if (e.pointerType === "touch") return; e.stopPropagation(); joy.id = e.pointerId; joy.rect = joyEl.getBoundingClientRect(); try { joyEl.setPointerCapture(e.pointerId); } catch {} setJoy(e.clientX, e.clientY); };
+        const onJoyMove = e => { if (e.pointerType === "touch") return; if (e.pointerId === joy.id) { e.stopPropagation(); setJoy(e.clientX, e.clientY); } };
+        const onJoyUp = e => { if (e.pointerType === "touch") return; if (e.pointerId === joy.id) { e.stopPropagation(); resetJoy(); } };
+        if (joyEl) {
+          joyEl.addEventListener("touchstart", onJoyTouchStart, { passive: false });
+          joyEl.addEventListener("touchmove", onJoyTouchMove, { passive: false });
+          joyEl.addEventListener("touchend", onJoyTouchEnd, { passive: false });
+          joyEl.addEventListener("touchcancel", onJoyTouchEnd, { passive: false });
+          joyEl.addEventListener("pointerdown", onJoyDown);
+          joyEl.addEventListener("pointermove", onJoyMove, { passive: true });
+          joyEl.addEventListener("pointerup", onJoyUp);
+          joyEl.addEventListener("pointercancel", onJoyUp);
+        }
 
         const onCanvasDown = e => {
           if (st.aerial) {
@@ -974,7 +1007,7 @@ export default function App() {
           window.removeEventListener("keydown", onLookKeyDown); window.removeEventListener("keyup", onLookKeyUp);
           gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
           wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI)); uiEl.removeEventListener("input", wakeUI);
-          if (joyEl) { joyEl.removeEventListener("pointerdown", onJoyDown); joyEl.removeEventListener("pointermove", onJoyMove); joyEl.removeEventListener("pointerup", onJoyUp); joyEl.removeEventListener("pointercancel", onJoyUp); }
+          if (joyEl) { joyEl.removeEventListener("touchstart", onJoyTouchStart); joyEl.removeEventListener("touchmove", onJoyTouchMove); joyEl.removeEventListener("touchend", onJoyTouchEnd); joyEl.removeEventListener("touchcancel", onJoyTouchEnd); joyEl.removeEventListener("pointerdown", onJoyDown); joyEl.removeEventListener("pointermove", onJoyMove); joyEl.removeEventListener("pointerup", onJoyUp); joyEl.removeEventListener("pointercancel", onJoyUp); }
           canvas.removeEventListener("pointerdown", onCanvasDown); canvas.removeEventListener("pointermove", onCanvasMove); canvas.removeEventListener("pointerup", onCanvasUp); canvas.removeEventListener("pointercancel", onCanvasUp); canvas.removeEventListener("wheel", onCanvasWheel);
           ambience.dispose(); walker.dispose();
           [pBDown, pBUp, pComp].forEach(p => gl.deleteProgram(p.p));
@@ -991,7 +1024,7 @@ export default function App() {
           const dt = Math.min((now - lastT) / 1000, 0.033); lastT = now;
           if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
-          if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.25; walker.keys.KeyS = joy.y < -0.25; walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25; }
+          if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.15; walker.keys.KeyS = joy.y < -0.15; walker.keys.KeyD = joy.x > 0.15; walker.keys.KeyA = joy.x < -0.15; }
           const keyPitch = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0), keyYaw = (lookKeys.left ? 1 : 0) - (lookKeys.right ? 1 : 0);
           if (keyPitch !== 0 || keyYaw !== 0) {
             if (st.aerial) { orbit.yaw += keyYaw * 1.35 * dt; orbit.pitch = clamp(orbit.pitch - keyPitch * 1.15 * dt, 0.04, 1.52); }
@@ -1116,7 +1149,7 @@ export default function App() {
           tmpInvVP.fromArray(matVP).invert();
           gl.uniformMatrix4fv(pComp.u.uInvVP, false, tmpInvVP.elements); gl.uniformMatrix4fv(pComp.u.uTreeLVP, false, treeShadows.lightVP);
           gl.uniform3fv(pComp.u.uCam, cam.pos); gl.uniform3fv(pComp.u.uSunDir, sky.state.sun); gl.uniform3fv(pComp.u.uSunCol, sky.getLighting(cam.pos).mainColor);
-          gl.uniform1f(pComp.u.uShaft, !st.aerial && sky.state.sun[1] > 0.02 ? 0.006 * (1 - sky.state.rain) : 0);
+          gl.uniform1f(pComp.u.uShaft, !isTouch && !st.aerial && sky.state.sun[1] > 0.02 ? 0.006 * (1 - sky.state.rain) : 0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.bindVertexArray(null);
         };
