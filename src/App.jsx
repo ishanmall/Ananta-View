@@ -1056,7 +1056,7 @@ export default function App() {
                 walker.pitch = clamp(walker.pitch - lookDelta.y * sens, -1.48, 1.48);
                 lookDelta.x = 0; lookDelta.y = 0;
               }
-              if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = true; }
+              if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = false; }
               walker.pitch = clamp(walker.pitch, -1.48, 1.48);
               walker.update(dt);
             }

@@ -1,7 +1,7 @@
 ﻿import * as THREE from 'three';
 import { clamp, lerp, smoothstep, Noise2D } from './audio.js';
 
-export const WALK_SPEED = 6.5, JOG_SPEED = 14.0, CROUCH_SPEED = 3.2, WALK_STEP_LENGTH = 2.1, JOG_STEP_LENGTH = 3.2, JUMP_SPEED = 5.8;
+export const WALK_SPEED = 4.8, JOG_SPEED = 10.0, CROUCH_SPEED = 2.4, WALK_STEP_LENGTH = 2.1, JOG_STEP_LENGTH = 3.2, JUMP_SPEED = 5.8;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 export const gaitBlend = (speed) => smooth((speed - WALK_SPEED) / (JOG_SPEED - WALK_SPEED));
