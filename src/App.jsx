@@ -217,7 +217,7 @@ export default function App() {
     const mapWrap = refs.mapWrap.current, mapCanvas = refs.mapCanvas.current;
     if (!canvas || !rootEl || !uiEl) return;
 
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
     if (!gl) { rootEl.innerHTML = "<p style='padding:20px'>WebGL2 required.</p>"; return; }
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
       rootEl.innerHTML = "<p style='padding:20px'>Half-float WebGL2 required.</p>"; return;
@@ -646,7 +646,7 @@ export default function App() {
         if (mapWrap) mapWrap.addEventListener("click", onMapClick);
 
         const drawMinimap = (wx, wz, heading, now) => {
-          if (!mapCtx || now - lastMapT < 50) return;
+          if (!mapCtx || now - lastMapT < (isTouch ? 110 : 50)) return;
           lastMapT = now;
           const sz = mapSz, r = sz * 0.5, zoom = mapZooms[mapZoomMode] * (sz / MAP_RES);
           const mx = (wx / LAND_SIZE + 0.5) * MAP_RES, mz = (wz / LAND_SIZE + 0.5) * MAP_RES;
@@ -772,7 +772,7 @@ export default function App() {
         const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
         const syncCamera = () => {
           threeCam.updateMatrixWorld(true); threeCam.matrixWorldInverse.copy(threeCam.matrixWorld).invert(); const e = threeCam.matrixWorld.elements;
-          cam.right = [e[0], e[1], e[2]]; cam.up = [e[4], e[5], e[6]]; cam.fwd = [-e[8], -e[9], -e[10]]; cam.pos = [e[12], e[13], e[14]];
+          cam.right[0] = e[0]; cam.right[1] = e[1]; cam.right[2] = e[2]; cam.up[0] = e[4]; cam.up[1] = e[5]; cam.up[2] = e[6]; cam.fwd[0] = -e[8]; cam.fwd[1] = -e[9]; cam.fwd[2] = -e[10]; cam.pos[0] = e[12]; cam.pos[1] = e[13]; cam.pos[2] = e[14];
           cam.tanHalf = Math.tan((threeCam.fov * Math.PI) / 360); cam.aspect = threeCam.aspect;
           tmpVP.multiplyMatrices(threeCam.projectionMatrix, threeCam.matrixWorldInverse); matVP.set(tmpVP.elements);
         };
@@ -983,7 +983,7 @@ export default function App() {
         const frame = now => {
           if (!alive) return;
           rafId = requestAnimationFrame(frame);
-          if (ctxLost || !sceneFBO) return;
+          if (ctxLost || !sceneFBO || document.hidden) { lastT = now; return; }
           const dt = Math.min((now - lastT) / 1000, 0.033); lastT = now;
           if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
@@ -1044,7 +1044,7 @@ export default function App() {
 
           const fIdx = frameIdx++, sSt = sky.state, Ldir = sSt.sun[1] > -0.03 ? sSt.sun : sSt.moon;
           const activeTreeShadows = Ldir[1] > 0.05 ? treeShadows : null;
-          if (fIdx % 3 === 0) {
+          if (fIdx % (isTouch ? 6 : 3) === 0) {
             if (activeTreeShadows) {
               const shCenter = st.aerial ? [orbit.tx, 10, orbit.tz] : [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20];
               treeShadows.begin(Ldir, shCenter, st.aerial ? 460 : 54, st.aerial ? 720 : 160);
@@ -1052,7 +1052,7 @@ export default function App() {
               grass.setTreeShadow(treeShadows.tex, treeShadows.lightVP);
             } else grass.setTreeShadow(null, treeShadows.lightVP);
           }
-          if ((fIdx & 3) === 0) grass.renderShadow(cam, landTex, metaTex);
+          if ((fIdx & (isTouch ? 7 : 3)) === 0) grass.renderShadow(cam, landTex, metaTex);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo || sceneFBO.fb);
           gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);

@@ -86,14 +86,16 @@ void main() {
   // ananta-ultra-house: Triplanar local UV + micro-surface bump perturbation
   vec3 an = abs(N);
   vec2 uv = an.y > 0.6 ? vL.xz : (an.x > 0.6 ? vL.zy : vL.xy);
-  float hC = fbm(uv * 16.0);
-  float hX = fbm((uv + vec2(0.012, 0.0)) * 16.0) - hC;
-  float hY = fbm((uv + vec2(0.0, 0.012)) * 16.0) - hC;
-  float bumpAmt = matId == 0 ? 0.14 : (matId == 1 || matId == 2 ? 0.22 : (matId == 4 ? 0.18 : (matId == 5 ? 0.25 : 0.04)));
-  vec3 T = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : (an.x > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
-  vec3 B = normalize(cross(N, T));
-  T = normalize(cross(B, N));
-  N = normalize(N - (T * hX + B * hY) * bumpAmt);
+  if (matId <= 5 && dot(uCam - vW, uCam - vW) < 1225.0) {
+    float hC = fbm(uv * 16.0);
+    float hX = fbm((uv + vec2(0.012, 0.0)) * 16.0) - hC;
+    float hY = fbm((uv + vec2(0.0, 0.012)) * 16.0) - hC;
+    float bumpAmt = matId == 0 ? 0.14 : (matId == 1 || matId == 2 ? 0.22 : (matId == 4 ? 0.18 : 0.25));
+    vec3 T = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : (an.x > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
+    vec3 B = normalize(cross(N, T));
+    T = normalize(cross(B, N));
+    N = normalize(N - (T * hX + B * hY) * bumpAmt);
+  }
 
   if (matId == 0) {
     // Architectural stucco micro-grain
