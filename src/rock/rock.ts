@@ -1,27 +1,29 @@
-import { CameraBasis, GLProgram, SKY_COMMON_GLSL, SkySystem, Vec3, lerp, makeProgram } from "../sky/sky.ts";
+import { CameraBasis, GLProgram, SKY_COMMON_GLSL, SkySystem, lerp, makeProgram } from "../sky/sky.ts";
 // @ts-ignore Vite raw GLSL import
 import ROCK_GLSL from "./rock.glsl?raw";
-import { ROCK_KINDS, SPECS, rng, buildProto, buildRockTextureData, parseRockShaders } from "./rock-helpers.js";
+import { ROCK_KINDS, SPECS, rng, buildProto, buildRockTextureData, parseRockShaders } from "./rock.js";
 
 export { ROCK_KINDS };
 export type RockKind = "boulder" | "basalt" | "coastal" | "riverStone" | "pebbleCluster" | "cliffOutcrop" | "mossRock";
 export interface RockInstance { kind: RockKind; x: number; y: number; z: number; scale?: number; scaleX?: number; scaleY?: number; scaleZ?: number; yaw?: number; pitch?: number; hue?: number; moss?: number; wetness?: number; seed?: number; }
-export interface RockSystemOptions { isMobile?: boolean; waterLevel?: number; raytrace?: boolean; }
+export interface RockSystemOptions { isMobile?: boolean; waterLevel?: number; mossGlobal?: number; }
 interface GPU { vao: WebGLVertexArrayObject; bufs: WebGLBuffer[]; pBuf: WebGLBuffer; sBuf: WebGLBuffer; stBuf: WebGLBuffer; iCount: number; n: number; }
 interface Batch { kind: RockKind; spec: any; gpu: GPU; instances: RockInstance[]; }
 
 export class RockSystem {
-  readonly gl: WebGL2RenderingContext; readonly sky: SkySystem; waterLevel: number; raytrace = false;
-  private readonly pRock: GLProgram; private readonly albTex: WebGLTexture; private readonly nrmTex: WebGLTexture;
+  readonly gl: WebGL2RenderingContext; readonly sky: SkySystem; waterLevel: number; mossGlobal: number;
+  private readonly pRock: GLProgram; private readonly pDepth: GLProgram;
+  private readonly albTex: WebGLTexture; private readonly nrmTex: WebGLTexture;
   private readonly batches = new Map<RockKind, Batch>(); private dirty = false;
 
   constructor(gl: WebGL2RenderingContext, sky: SkySystem, options: RockSystemOptions = {}) {
-    this.gl = gl; this.sky = sky; this.waterLevel = options.waterLevel ?? 0;
+    this.gl = gl; this.sky = sky; this.waterLevel = options.waterLevel ?? 0; this.mossGlobal = options.mossGlobal ?? 1.0;
     const mob = options.isMobile ?? false;
     const extA = gl.getExtension("EXT_texture_filter_anisotropic") || gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
     const maxA = extA ? Math.min(mob ? 4 : 8, gl.getParameter(extA.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number) : 1;
-    const { VS, FS } = parseRockShaders(ROCK_GLSL, SKY_COMMON_GLSL);
+    const { VS, DEPTH, FS } = parseRockShaders(ROCK_GLSL, SKY_COMMON_GLSL);
     this.pRock = makeProgram(gl, VS, FS);
+    this.pDepth = makeProgram(gl, VS, DEPTH);
     const { S, albBytes, nrmBytes } = buildRockTextureData(mob);
     const upload = (bytes: Uint8Array) => {
       const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t);
@@ -72,13 +74,26 @@ export class RockSystem {
     this.dirty = false;
   }
 
+  renderDepth(lightVP: Float32Array): void {
+    if (this.dirty) this.build();
+    const gl = this.gl;
+    gl.useProgram(this.pDepth.p);
+    gl.uniformMatrix4fv(this.pDepth.u.uVP, false, lightVP);
+    for (const b of this.batches.values()) {
+      if (b.gpu.n === 0) continue;
+      gl.bindVertexArray(b.gpu.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, b.gpu.iCount, gl.UNSIGNED_INT, 0, b.gpu.n);
+    }
+    gl.bindVertexArray(null);
+  }
+
   render(cam: CameraBasis, matVP: Float32Array, shadows?: any): void {
     if (this.dirty) this.build();
     const gl = this.gl, u = this.pRock.u;
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     gl.useProgram(this.pRock.p);
     this.sky.applyAtmosphereUniforms(u, cam.pos);
-    gl.uniformMatrix4fv(u.uVP, false, matVP); gl.uniform1f(u.uWaterLevel, this.waterLevel);
+    gl.uniformMatrix4fv(u.uVP, false, matVP); gl.uniform1f(u.uWaterLevel, this.waterLevel); gl.uniform1f(u.uMossGlobal, this.mossGlobal);
     gl.uniform1i(u.uShadowMap, 8);
     if (shadows) { gl.uniform1f(u.uHasShadow, 1); shadows.bind(u, 8); } else gl.uniform1f(u.uHasShadow, 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.albTex); gl.uniform1i(u.uAlbTex, 0);
@@ -93,7 +108,7 @@ export class RockSystem {
   }
 
   dispose(): void {
-    const gl = this.gl; gl.deleteProgram(this.pRock.p); gl.deleteTexture(this.albTex); gl.deleteTexture(this.nrmTex);
+    const gl = this.gl; gl.deleteProgram(this.pRock.p); gl.deleteProgram(this.pDepth.p); gl.deleteTexture(this.albTex); gl.deleteTexture(this.nrmTex);
     for (const b of this.batches.values()) { gl.deleteVertexArray(b.gpu.vao); b.gpu.bufs.forEach(x => gl.deleteBuffer(x)); }
   }
 }

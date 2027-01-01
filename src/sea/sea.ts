@@ -1,7 +1,7 @@
 import { CameraBasis, FSQ_VS, GLProgram, SKY_COMMON_GLSL, SkySystem, Vec2, Vec3, clamp, makeProgram } from "../sky/sky.ts";
 // @ts-ignore Vite raw GLSL import
 import SEA_GLSL from "./sea.glsl?raw";
-import { CASCADES, parseSeaShaders, computeOptics, buildSpectrumBuffers, buildOceanMeshData } from "./sea-helpers.js";
+import { CASCADES, parseSeaShaders, computeOptics, buildSpectrumBuffers, buildOceanMeshData } from "./sea.js";
 
 export interface MRT { fb: WebGLFramebuffer; tex: WebGLTexture[]; }
 export interface SeaOptions { isMobile?: boolean; landSize?: number; landN?: number; }
@@ -29,7 +29,8 @@ export class SeaSystem {
     gl.getExtension("OES_texture_float_linear");
     this.fftN = this.isMobile ? 128 : 256; this.seg = this.isMobile ? 160 : 256;
     this.envW = this.isMobile ? 128 : 256; this.envH = this.isMobile ? 64 : 128;
-    this.state = { wind: sky.state.wind, swell: 0.3, depth: 160, sal: 35, chl: 0.18, temp: 22, clarity: 1.15, pol: false, bio: false, snd: false, rho: 1025, sigma: 0.0736, nu: 1.05e-6, ior: 1.339, whitecap: 0.002, hs: 0, waterAbs: [0.42, 0.064, 0.022], waterScat: [0.006, 0.018, 0.028], kd: [0.426, 0.082, 0.05] };
+    // Crystal-clear tropical ocean defaults
+    this.state = { wind: sky.state.wind, swell: 0.35, depth: 160, sal: 35, chl: 0.04, temp: 24, clarity: 1.85, pol: false, bio: false, snd: false, rho: 1025, sigma: 0.0736, nu: 1.05e-6, ior: 1.339, whitecap: 0.002, hs: 0, waterAbs: [0.20, 0.024, 0.007], waterScat: [0.004, 0.017, 0.034], kd: [0.204, 0.041, 0.041] };
     const sh = parseSeaShaders(SEA_GLSL, this.fftN, this.isMobile, SKY_COMMON_GLSL), n = this.fftN;
     this.pSpec = makeProgram(gl, FSQ_VS, sh.SPEC); this.pFft = makeProgram(gl, FSQ_VS, sh.FFT); this.pAsm = makeProgram(gl, FSQ_VS, sh.ASM); this.pEnv = makeProgram(gl, FSQ_VS, sh.ENV); this.pWater = makeProgram(gl, sh.VS, sh.FS);
     this.fsqVAO = gl.createVertexArray()!; this.mesh = this.makeOceanMesh();
@@ -89,7 +90,7 @@ export class SeaSystem {
   setParams(p: SeaParams): void {
     const st = this.state;
     if (p.hour !== undefined) this.sky.setHour(p.hour);
-    if (p.storm !== undefined) { this.sky.setStorm(p.storm); st.wind = p.wind ?? (p.storm ? 15 : 6.5); st.swell = p.swell ?? (p.storm ? 0.85 : 0.3); }
+    if (p.storm !== undefined) { this.sky.setStorm(p.storm); st.wind = p.wind ?? (p.storm ? 15 : 6.5); st.swell = p.swell ?? (p.storm ? 0.85 : 0.35); }
     for (const k of ["wind", "swell", "depth", "sal", "chl", "temp", "clarity"] as const) if (p[k] !== undefined) st[k] = p[k]!;
     if (p.pol !== undefined) st.pol = p.pol; if (p.bio !== undefined) st.bio = p.bio; if (p.paused !== undefined) this.sky.state.paused = p.paused; if (p.snd !== undefined) this.setAudioEnabled(p.snd);
     if (p.storm !== undefined || p.wind !== undefined || p.windAngle !== undefined) this.sky.setWind(st.wind, p.windAngle);
@@ -98,7 +99,7 @@ export class SeaSystem {
     this.envFrame = 0;
   }
 
-  pushRipple(wx: number, wz: number, strength = 1): void { this.ripples.set([wx, wz, this.sky.state.time, strength], this.ripIdx * 4); this.ripIdx = (this.ripIdx + 1) & 7; }
+  pushRipple(wx: number, wz: number, strength = 1.1): void { this.ripples.set([wx, wz, this.sky.state.time, strength], this.ripIdx * 4); this.ripIdx = (this.ripIdx + 1) & 7; }
   getMetrics(): SeaMetrics { const { hs, rho, sigma, nu, ior, whitecap } = this.state; return { hs, rho, sigma, nu, ior, whitecap, turb: this.sky.state.turb }; }
 
   update(dt: number, landY = 0): void {
@@ -107,7 +108,7 @@ export class SeaSystem {
     const prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, prevView = gl.getParameter(gl.VIEWPORT) as Int32Array;
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.bindVertexArray(this.fsqVAO);
     const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if ((this.envFrame & 3) === 0) {
+    if ((this.envFrame & 3) === 0 || this.sky.state.flash > 0.05) {
       gl.viewport(0, 0, this.envW, this.envH); gl.bindFramebuffer(gl.FRAMEBUFFER, this.envFBO); gl.useProgram(this.pEnv.p);
       this.sky.applyAtmosphereUniforms(this.pEnv.u, this.lastCamPos); gl.uniform2f(this.pEnv.u.uEnvSize, this.envW, this.envH); draw();
       gl.bindTexture(gl.TEXTURE_2D, this.envTex); gl.generateMipmap(gl.TEXTURE_2D);
@@ -173,7 +174,7 @@ export class SeaSystem {
     g.gain.setValueAtTime(0.35, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 2.3); src.connect(lp).connect(g).connect(a.destination); src.start(t0);
   }
 
-  reset(): void { Object.assign(this.state, { wind: 6.5, swell: 0.3, depth: 160, sal: 35, chl: 0.18, temp: 22, clarity: 1.15, pol: false, bio: false }); this.sky.setWind(6.5); this.clearBuffers(); this.rebuildSpectrum(); }
+  reset(): void { Object.assign(this.state, { wind: 6.5, swell: 0.35, depth: 160, sal: 35, chl: 0.04, temp: 24, clarity: 1.85, pol: false, bio: false }); this.sky.setWind(6.5); this.clearBuffers(); this.rebuildSpectrum(); }
 
   dispose(): void {
     const gl = this.gl; [this.pSpec, this.pFft, this.pAsm, this.pEnv, this.pWater].forEach(p => gl.deleteProgram(p.p));

@@ -46,7 +46,7 @@ float swashH(vec2 p,float t){return 0.08+0.075*sin(t*1.45+p.x*0.025+p.y*0.022)+0
 vec4 landFast(sampler2D t,vec2 p,float sz){vec2 u=p/sz+0.5;return(u.x<=0.002||u.x>=0.998||u.y<=0.002||u.y>=0.998)?vec4(-58.,0.,0.,2.2):textureLod(t,u,0.);}
 vec2 fresQ(float c){c=clamp(c,0.,1.);float ct=sqrt(max(1.-(1.-c*c)/2.3839,0.)),rs=(c-1.544*ct)/max(c+1.544*ct,1e-5),rp=(1.544*c-ct)/max(1.544*c+ct,1e-5);return vec2(rs*rs,rp*rp);}
 float oren(vec3 n,vec3 l,vec3 v,float sig){float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.04),s2=sig*sig,A=1.-0.5*s2/(s2+0.33),B=0.45*s2/(s2+0.09);vec3 lp=l-n*nl,vp=v-n*nv;return nl*(A+B*max(0.,dot(lp,vp)/max(length(lp)*length(vp),1e-4))*sqrt(max(1.-min(nl,nv)*min(nl,nv),0.))*sqrt(max(1.-max(nl,nv)*max(nl,nv),0.))/max(max(nl,nv),0.04));}
-vec3 meadowCol(vec2 p,float h,float bt){vec3 c=mix(vec3(0.055,0.165,0.035),vec3(0.145,0.305,0.058),noise(p*0.025)*0.65+noise(p*0.12)*0.35);c=mix(c,vec3(0.22,0.33,0.072),smoothstep(0.55,0.85,noise(p*0.045+5.1))*0.5)*(0.84+0.28*noise(p*0.65));return mix(c,vec3(0.24,0.31,0.11),(1.-smoothstep(bt,bt+3.2,h))*0.45);}
+vec3 meadowCol(vec2 p,float h,float bt){vec3 c=mix(vec3(0.012,0.048,0.008),vec3(0.038,0.115,0.016),noise(p*0.025)*0.65+noise(p*0.12)*0.35);c=mix(c,vec3(0.065,0.145,0.022),smoothstep(0.55,0.85,noise(p*0.045+5.1))*0.5)*(0.84+0.28*noise(p*0.65));return mix(c,vec3(0.09,0.14,0.04),(1.-smoothstep(bt,bt+3.2,h))*0.45);}
 void main(){
   vec2 p=vP;vec4 ld=landFast(uLand,p,uLandSize);float h=ld.r,bt=ld.a;vec2 slope=ld.gb;float sLen=length(slope);
   vec4 meta=uHasMeta>0.5?landFast(uMeta,p,uLandSize):vec4(0.);float canAO=meta.r,pathM=meta.g;

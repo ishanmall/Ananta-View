@@ -1,10 +1,8 @@
 // @ts-ignore Vite raw GLSL import
 import GRASS_GLSL from "./grass.glsl?raw";
-import { PRESETS, parseGrassShaders, getRingSpecs, buildRingData, buildLightMatrix } from "./grass-helpers.js";
+import { parseGrassShaders, getRingSpecs, buildRingData, buildLightMatrix } from "./grass.js";
 
-export { PRESETS };
-
-export interface GrassOptions { isMobile?: boolean; landSize?: number; bladeCount?: number; preset?: number; wind?: number; }
+export interface GrassOptions { isMobile?: boolean; landSize?: number; bladeCount?: number; wind?: number; }
 interface Program { p: WebGLProgram; u: (name: string) => WebGLUniformLocation | null; }
 interface Ring { vao: WebGLVertexArrayObject; count: number; tile: number; fwdOffset: number; fadeIn: number; fadeOut: number; widthMul: number; }
 
@@ -16,12 +14,11 @@ export class GrassSystem {
   private lightVP = new Float32Array(16); private shadowOn = 0;
   private treeSh: WebGLTexture | null = null; private treeVP = new Float32Array(16);
   private steps = new Float32Array(64); private stepAt = 0; private lastStepX = 1e9; private lastStepZ = 1e9;
-  private time = 0; private windSpeed = 6.5; private preset = 0;
+  private time = 0; private windSpeed = 6.5;
 
   constructor(gl: WebGL2RenderingContext, sky: any, opts: GrassOptions = {}) {
     this.gl = gl; this.sky = sky; this.landSize = opts.landSize ?? 1280;
     this.windSpeed = opts.wind ?? 6.5;
-    this.preset = Math.max(0, Math.min(PRESETS.length - 1, Math.trunc(opts.preset ?? 0)));
 
     const isMobile = !!opts.isMobile;
     const { vs, fs, depthFs } = parseGrassShaders(GRASS_GLSL);
@@ -73,9 +70,8 @@ export class GrassSystem {
     return v;
   }
 
-  setParams(p: { wind?: number; preset?: number }): void {
+  setParams(p: { wind?: number }): void {
     if (p.wind !== undefined) this.windSpeed = p.wind;
-    if (p.preset !== undefined) this.preset = ((Math.trunc(p.preset) % PRESETS.length) + PRESETS.length) % PRESETS.length;
   }
   setAudioEnabled(_on: boolean): void {}
   setTreeShadow(tex: WebGLTexture | null, vp: Float32Array): void { this.treeSh = tex; this.treeVP = vp; }
@@ -99,7 +95,6 @@ export class GrassSystem {
     const gl = this.gl, s = this.sky?.state ?? {};
     const sun = s.sun ?? [0.4, 0.7, 0.5], moon = s.moon ?? [-0.4, 0.5, -0.5], wa = s.windAngle ?? 0.52;
     const curWind = s.wind ?? this.windSpeed, curTime = s.time ?? this.time;
-    const c = PRESETS[this.preset];
 
     gl.useProgram(P.p);
     gl.uniformMatrix4fv(P.u("uVP"), false, vp); gl.uniformMatrix4fv(P.u("uLVP"), false, this.lightVP);
@@ -119,7 +114,6 @@ export class GrassSystem {
     gl.uniform1f(P.u("uTime"), curTime); gl.uniform1f(P.u("uWind"), Math.max(0.05, Math.min(curWind / 10.0, 2.2)));
     gl.uniform1f(P.u("uRain"), s.rain ?? 0); gl.uniform1f(P.u("uFlash"), s.flash ?? 0);
     gl.uniform1f(P.u("uLandSize"), this.landSize); gl.uniform1f(P.u("uShadowOn"), this.shadowOn); gl.uniform1f(P.u("uSmSize"), this.smSize);
-    gl.uniform3fv(P.u("uBase"), c.base); gl.uniform3fv(P.u("uMid"), c.mid); gl.uniform3fv(P.u("uTip"), c.tip);
     gl.uniform4fv(P.u("uStep"), this.steps);
 
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex); gl.uniform1i(P.u("uSh"), 0);
@@ -147,7 +141,7 @@ export class GrassSystem {
       gl.uniform2f(this.depthProg.u("uRingCenter"), cam.pos[0] + dx * r.fwdOffset, cam.pos[2] + dz * r.fwdOffset);
       gl.uniform1f(this.depthProg.u("uTileSize"), r.tile); gl.uniform1f(this.depthProg.u("uFadeIn"), -1.0);
       gl.uniform1f(this.depthProg.u("uFadeOut"), r.fadeOut); gl.uniform1f(this.depthProg.u("uWidthMul"), r.widthMul);
-      gl.bindVertexArray(r.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 13, r.count);
+      gl.bindVertexArray(r.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 15, r.count);
     }
     gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0);
   }
@@ -161,7 +155,7 @@ export class GrassSystem {
       gl.uniform2f(this.grassProg.u("uRingCenter"), cam.pos[0] + dx * r.fwdOffset, cam.pos[2] + dz * r.fwdOffset);
       gl.uniform1f(this.grassProg.u("uTileSize"), r.tile); gl.uniform1f(this.grassProg.u("uFadeIn"), r.fadeIn);
       gl.uniform1f(this.grassProg.u("uFadeOut"), r.fadeOut); gl.uniform1f(this.grassProg.u("uWidthMul"), r.widthMul);
-      gl.bindVertexArray(r.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 13, r.count);
+      gl.bindVertexArray(r.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 15, r.count);
     }
     gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
   }

@@ -71,7 +71,7 @@ class RockBuilder {
 }
 
 export function buildProto(kind, mob) {
-  const b = new RockBuilder(), hi = mob ? 4 : 5, lo = mob ? 2 : 3;
+  const b = new RockBuilder(), hi = mob ? 3 : 4, lo = mob ? 2 : 3;
   if (kind === "boulder") {
     const p1 = makePlanes(14, 1201), p2 = makePlanes(10, 1297);
     b.add(hi, [0, 0.28, 0], [1.26, 0.84, 1.06], (x, y, z) => { const pr = clipP(x, y, z, p1), br = fbm3(x * 2.2 + 2.1, y * 2.2 - 1.3, z * 2.2 + 4.2, 4), cr = ridge3(x * 3.8 - 1.4, y * 3.8 + 2.8, z * 3.8 - 0.7, 3), r = lerp(pr, 0.76 + 0.32 * br + 0.18 * cr, 0.36) * (y < -0.3 ? lerp(1, 0.56, (-y - 0.3) / 0.7) : 1); return [r, clamp(0.38 + 0.62 * clamp((r - 0.56) / 0.55, 0, 1), 0.28, 1), y + br * 0.4, cr * clamp((r - 0.75) * 2.2, 0, 1)]; });
@@ -95,7 +95,7 @@ export function buildProto(kind, mob) {
     return b.out();
   }
   if (kind === "pebbleCluster") {
-    const r = rng(4409), n = mob ? 7 : 11;
+    const r = rng(4409), n = mob ? 8 : 11;
     for (let i = 0; i < n; i++) { const a = (i / n) * 6.2831853 + r() * 0.6, d = i === 0 ? 0.06 : lerp(0.28, 1.15, Math.pow(r(), 0.72)), sx = lerp(0.14, 0.33, r()), sy = sx * lerp(0.42, 0.66, r()), sz = sx * lerp(0.72, 1.15, r()), sd = r() * 19, tint = r(); b.add(lo, [Math.cos(a) * d, sy * 0.42, Math.sin(a) * d], [sx, sy, sz], (x, y, z) => { const v = fbm3(x * 2.1 + sd, y * 2.1, z * 2.1 - sd, 2); return [0.84 + 0.26 * v, clamp(0.48 + 0.52 * (y * 0.5 + 0.5), 0.36, 1), v, tint]; }, 0.15); }
     return b.out();
   }
@@ -145,5 +145,5 @@ export function buildRockTextureData(mob) {
 export function parseRockShaders(raw, skyCommon) {
   const s = raw.replace(/__SKY_COMMON__/g, skyCommon);
   const get = tag => { const m = s.split(`// @PASS:${tag}`)[1]; return (m ? m.split("// @PASS:")[0] : "").trim(); };
-  return { VS: get("VS"), FS: get("FS") };
+  return { VS: get("VS"), DEPTH: get("DEPTH"), FS: get("FS") };
 }

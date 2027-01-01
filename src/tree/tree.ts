@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import type { ShadowMapRenderer } from '../sky/sky.ts';
+import type { ShadowMapRenderer } from '../sky/sky';
 // @ts-ignore Vite raw GLSL import
 import TREE_GLSL from './tree.glsl?raw';
-import * as TreeBuilders from './tree-helpers.js';
-const { TWO_PI, clumpNoise, canvasToNormalCanvas, drawLeaf, buildCanopyMesh, buildPalmMesh, buildBushMesh, buildBroadleafMesh, buildBambooMesh, buildFernMesh, buildGroundMesh, buildVinesMesh } = TreeBuilders as any;
-export const jungleCanPlace = (TreeBuilders as any).jungleCanPlace as (ox?: number, oz?: number) => (x: number, z: number) => boolean;
-export const dressJungle = (TreeBuilders as any).dressJungle as (trees: any, rocks: any, getHeight: (x: number, z: number) => number, ox?: number, oz?: number, mobile?: boolean) => void;
+import * as TB from './tree.js';
+
+const {
+  TWO_PI, clumpNoise, canvasToNormalCanvas, drawLeaf,
+  buildCanopyMesh, buildPalmMesh, buildBambooMesh, buildSaplingMesh,
+  buildBroadleafMesh, buildBushMesh, buildFernMesh, buildFlowerMesh,
+  buildLogMesh, buildGroundMesh, buildVinesMesh
+} = TB as any;
 
 export interface TreeSystemOptions {
   isMobile?: boolean;
@@ -14,47 +18,37 @@ export interface TreeSystemOptions {
   onTrunk?: (x: number, z: number, radius: number, topY: number) => void;
   areaHalfSize?: number;
   seed?: number;
-  ktx2Url?: string; // defaults to '/textures/jungle.ktx2'
+  ktx2Url?: string;
 }
 
-interface MatInfo { tex: WebGLTexture; normTex: WebGLTexture | null; isFoliage: boolean; roughness: number; }
+interface MatInfo { tex: WebGLTexture; normTex: WebGLTexture | null; isFoliage: boolean; isBark: boolean; roughness: number; swayH: number; }
 type Pair = [THREE.BufferGeometry, MatInfo];
 interface Batch {
-  vao: WebGLVertexArrayObject;
-  indexCount: number;
-  instanceCount: number;
-  mat: MatInfo;
-  // Spatial bounding sphere for GTA-style frustum culling
+  vao: WebGLVertexArrayObject; indexCount: number; instanceCount: number; mat: MatInfo;
   cx: number; cy: number; cz: number; radius: number;
 }
 interface Prog { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null; }
 
 function parseShaders(src: string): { vs: string; depthFs: string; fs: string } {
-  const get = (tag: string) => {
-    const m = src.split(`// @PASS:${tag}`)[1];
-    return (m ? m.split('// @PASS:')[0] : '').trim();
-  };
+  const get = (tag: string) => { const m = src.split(`// @PASS:${tag}`)[1]; return (m ? m.split('// @PASS:')[0] : '').trim(); };
   return { vs: get('VS'), depthFs: get('DEPTH'), fs: get('FS') };
 }
 
-// Extracts 6 normalized frustum planes from column-major matVP
 function extractFrustum(m: Float32Array, out: Float32Array): void {
   const set = (i: number, a: number, b: number, c: number, d: number) => {
     const l = Math.hypot(a, b, c) || 1;
     out[i] = a / l; out[i + 1] = b / l; out[i + 2] = c / l; out[i + 3] = d / l;
   };
-  set(0,  m[3] + m[0], m[7] + m[4], m[11] + m[8],  m[15] + m[12]); // Left
-  set(4,  m[3] - m[0], m[7] - m[4], m[11] - m[8],  m[15] - m[12]); // Right
-  set(8,  m[3] + m[1], m[7] + m[5], m[11] + m[9],  m[15] + m[13]); // Bottom
-  set(12, m[3] - m[1], m[7] - m[5], m[11] - m[9],  m[15] - m[13]); // Top
-  set(16, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]); // Near
-  set(20, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]); // Far
+  set(0, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12]);
+  set(4, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]);
+  set(8, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]);
+  set(12, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]);
+  set(16, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
+  set(20, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]);
 }
 
 function sphereInFrustum(f: Float32Array, x: number, y: number, z: number, r: number): boolean {
-  for (let i = 0; i < 24; i += 4) {
-    if (f[i] * x + f[i + 1] * y + f[i + 2] * z + f[i + 3] < -r) return false;
-  }
+  for (let i = 0; i < 24; i += 4) if (f[i] * x + f[i + 1] * y + f[i + 2] * z + f[i + 3] < -r) return false;
   return true;
 }
 
@@ -68,7 +62,7 @@ export class TreeSystem {
   private canPlace: (x: number, z: number, k: string) => boolean;
   private onTrunk?: (x: number, z: number, r: number, topY: number) => void;
   private areaHalfSize: number;
-  private mats: Record<'bark' | 'green' | 'clump' | 'frond' | 'broad', MatInfo>;
+  private mats: Record<'bark' | 'palmBark' | 'bamboo' | 'clump' | 'frond' | 'broad' | 'flower', MatInfo>;
   private textures: WebGLTexture[] = [];
   private buffers: WebGLBuffer[] = [];
   private vaos: WebGLVertexArrayObject[] = [];
@@ -88,31 +82,30 @@ export class TreeSystem {
     this.prog = this.makeProg(vs, fs);
     this.depthProg = this.makeProg(vs, depthFs);
     this.mats = this.createMaterials();
-
-    // Optional async KTX2 GPU-compressed foliage texture upgrade (falls back cleanly to procedural PBR)
     this.tryLoadKTX2(o.ktx2Url ?? '/textures/jungle.ktx2');
 
     const r = (a = 0, b = 1) => this.rand(a, b);
     const m = o.isMobile ? 0.85 : 1.35;
-    const tall = buildCanopyMesh(17, this.mats, r) as Pair[];
-    const mid = buildCanopyMesh(12, this.mats, r) as Pair[];
+    const emergent = buildCanopyMesh(20, this.mats, r, true) as Pair[];
+    const mid = buildCanopyMesh(12, this.mats, r, false) as Pair[];
     const bush = buildBushMesh(this.mats, r) as Pair[];
 
     const specs: [string, Pair[], number, number, number, number, number, boolean][] = [
-      ['canopy', tall, 150, 0.8, 1.25, 0.75, 16, true],
-      ['canopy', mid, 220, 0.7, 1.15, 0.55, 11, true],
-      ['palm', buildPalmMesh(this.mats, r) as Pair[], 60, 0.75, 1.1, 0.35, 9, false],
-      ['palm', buildPalmMesh(this.mats, r) as Pair[], 60, 0.9, 1.3, 0.35, 9, false],
-      ['palm', buildPalmMesh(this.mats, r) as Pair[], 60, 1.0, 1.5, 0.35, 9, false],
-      ['broadleaf', buildBroadleafMesh(this.mats, r) as Pair[], 280, 0.75, 1.35, 0, 0, false],
-      ['broadleaf', buildBroadleafMesh(this.mats, r) as Pair[], 40, 0.9, 1.4, 0, 0, false],
-      ['bamboo', buildBambooMesh(this.mats, r) as Pair[], 95, 0.75, 1.15, 1.1, 8, false],
-      ['bush', bush, 700, 0.8, 1.55, 0, 0, true],
-      ['fern', buildFernMesh(this.mats, r) as Pair[], 1300, 0.65, 1.5, 0, 0, false],
-      ['ground', buildGroundMesh(this.mats, r) as Pair[], 2000, 0.65, 1.4, 0, 0, false],
-      ['mountainCanopy', tall, 200, 0.75, 1.2, 0.7, 15, false],
-      ['mountainCanopy', mid, 300, 0.65, 1.1, 0.5, 10, false],
-      ['mountainBush', bush, 1000, 0.9, 1.8, 0, 0, false],
+      ['canopy', emergent, 120, 0.85, 1.25, 0.8, 19, true],
+      ['canopy', mid, 210, 0.72, 1.18, 0.55, 12, true],
+      ['palm', buildPalmMesh(this.mats, r) as Pair[], 70, 0.8, 1.18, 0.35, 10, false],
+      ['palm', buildPalmMesh(this.mats, r) as Pair[], 65, 0.92, 1.38, 0.35, 10, false],
+      ['bamboo', buildBambooMesh(this.mats, r) as Pair[], 90, 0.78, 1.15, 1.0, 9, false],
+      ['sapling', buildSaplingMesh(this.mats, r) as Pair[], 180, 0.75, 1.22, 0.25, 5, false],
+      ['broadleaf', buildBroadleafMesh(this.mats, r) as Pair[], 240, 0.75, 1.35, 0, 0, false],
+      ['bush', bush, 680, 0.8, 1.55, 0, 0, true],
+      ['fern', buildFernMesh(this.mats, r) as Pair[], 1250, 0.65, 1.45, 0, 0, false],
+      ['flower', buildFlowerMesh(this.mats, r) as Pair[], 220, 0.7, 1.25, 0, 0, false],
+      ['log', buildLogMesh(this.mats) as Pair[], 40, 0.85, 1.35, 0, 0, false],
+      ['ground', buildGroundMesh(this.mats, r) as Pair[], 1800, 0.65, 1.4, 0, 0, false],
+      ['mountainCanopy', emergent, 180, 0.75, 1.2, 0.75, 18, false],
+      ['mountainCanopy', mid, 280, 0.65, 1.1, 0.5, 11, false],
+      ['mountainBush', bush, 950, 0.9, 1.8, 0, 0, false],
     ];
     specs.forEach(([k, p, n, s0, s1, cr, ch, keep]) => this.scatterChunked(k, p, Math.round(n * m), s0, s1, cr, ch, keep));
   }
@@ -129,19 +122,14 @@ export class TreeSystem {
       const { KTX2Loader } = await import('three/examples/jsm/loaders/KTX2Loader.js');
       const loader = new KTX2Loader().setTranscoderPath('/basis/');
       const tex = await loader.loadAsync(url);
-      // Upload transcoded KTX2 mip levels directly into WebGL2 clump texture
-      const gl = this.gl;
-      const mip = (tex as any).mipmaps?.[0];
+      const gl = this.gl, mip = (tex as any).mipmaps?.[0];
       if (mip?.data) {
         gl.bindTexture(gl.TEXTURE_2D, this.mats.clump.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, mip.width, mip.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, mip.data);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      tex.dispose();
-      loader.dispose();
-    } catch {
-      // Procedural PBR textures remain active seamlessly
-    }
+      tex.dispose(); loader.dispose();
+    } catch {}
   }
 
   private makeProg(v: string, f: string): Prog {
@@ -163,8 +151,7 @@ export class TreeSystem {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul ? 1 : 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -176,60 +163,83 @@ export class TreeSystem {
     return t;
   }
 
-  private makePBRMat(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, isFoliage: boolean, roughness: number, rep = false): MatInfo {
+  private makePBRMat(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, isFoliage: boolean, isBark: boolean, roughness: number, swayH: number, rep = false): MatInfo {
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     draw(cv.getContext('2d')!, w, h);
     const tex = this.uploadCanvas(cv, rep, isFoliage);
-    const normCv = canvasToNormalCanvas(cv, isFoliage ? 1.8 : 3.4);
-    const normTex = this.uploadCanvas(normCv, rep, false);
-    return { tex, normTex, isFoliage, roughness };
+    const normTex = this.uploadCanvas(canvasToNormalCanvas(cv, isFoliage ? 1.8 : 3.4), rep, false);
+    return { tex, normTex, isFoliage, isBark, roughness, swayH };
   }
 
   private createMaterials() {
-    const noisePat = (bg: string, pal: string[], n: number, mw: number, mh: number) => (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < n; i++) { ctx.fillStyle = pal[i % pal.length]; ctx.fillRect(this.rand(0, w), this.rand(0, h), this.rand(1, mw), this.rand(2, mh)); }
-    };
     const clump = this.makePBRMat(512, 512, ctx => {
-      for (let i = 0; i < 185; i++) {
-        const a = this.rand(0, TWO_PI), r = Math.sqrt(this.rand()) * 172;
-        const hue = this.rand() < 0.12 ? this.rand(64, 84) : this.rand(86, 132);
-        drawLeaf(ctx, 256 + Math.cos(a) * r, 256 + Math.sin(a) * r, this.rand(50, 86), this.rand(18, 30), a + this.rand(0.8, 2.3), hue, this.rand(18, 38));
+      for (let i = 0; i < 190; i++) {
+        const a = this.rand(0, TWO_PI), r = Math.sqrt(this.rand()) * 174;
+        drawLeaf(ctx, 256 + Math.cos(a) * r, 256 + Math.sin(a) * r, this.rand(50, 86), this.rand(18, 31), a + this.rand(0.8, 2.3), this.rand() < 0.14 ? this.rand(66, 86) : this.rand(88, 134), this.rand(19, 38));
       }
-    }, true, 0.56);
+    }, true, false, 0.58, 18);
 
     const frond = this.makePBRMat(256, 1024, ctx => {
-      ctx.strokeStyle = '#5c6b24'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(128, 1024); ctx.lineTo(128, 20); ctx.stroke();
-      for (let i = 0; i < 55; i++) {
-        const y = 990 - i * 17, len = 60 + 90 * Math.sin((Math.PI * (i + 4)) / 62);
-        for (const s of [-1, 1]) drawLeaf(ctx, 128, y, len, 11, s * this.rand(0.85, 1.1), this.rand(80, 114), this.rand(20, 36));
+      ctx.strokeStyle = '#566b22'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(128, 1024); ctx.lineTo(128, 18); ctx.stroke();
+      for (let i = 0; i < 56; i++) {
+        const y = 995 - i * 17, len = 56 + 94 * Math.sin((Math.PI * (i + 4)) / 62);
+        for (const s of [-1, 1]) drawLeaf(ctx, 128, y, len, 11, s * this.rand(0.84, 1.12), this.rand(82, 116), this.rand(21, 36));
       }
-    }, true, 0.52);
+    }, true, false, 0.52, 12);
 
     const broad = this.makePBRMat(256, 768, ctx => {
-      drawLeaf(ctx, 128, 766, 760, 230, 0, 102, 32);
-      ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 3;
-      for (let i = 0; i < 9; i++) { const y = this.rand(120, 620), s = i % 2 ? 1 : -1; ctx.beginPath(); ctx.moveTo(128 + s * 130, y - 40); ctx.lineTo(128 + s * this.rand(30, 80), y); ctx.stroke(); }
-    }, true, 0.44);
+      drawLeaf(ctx, 128, 764, 756, 228, 0, 104, 31, 60);
+      ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 4;
+      for (let i = 0; i < 10; i++) { const y = this.rand(110, 630), s = i % 2 ? 1 : -1; ctx.beginPath(); ctx.moveTo(128 + s * 135, y - 42); ctx.lineTo(128 + s * this.rand(28, 74), y); ctx.stroke(); }
+    }, true, false, 0.44, 4);
 
-    const bark = this.makePBRMat(256, 512, noisePat('#7b6248', ['#4d3b2a', '#9c8264', '#634d38', '#5e6b36', '#3b2d20'], 2800, 7, 42), false, 0.92, true);
-    const green = this.makePBRMat(128, 256, noisePat('#5c7826', ['#7b9c35', '#445c1b', '#9db052', '#354815'], 520, 4, 20), false, 0.78, true);
-    return { bark, green, clump, frond, broad };
+    const flower = this.makePBRMat(256, 256, ctx => {
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * TWO_PI + this.rand(-0.2, 0.2);
+        drawLeaf(ctx, 128, 134, this.rand(74, 104), this.rand(28, 42), a, i % 2 === 0 ? this.rand(4, 18) : this.rand(24, 42), this.rand(46, 58), 88);
+      }
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(128, 134, 16, 0, TWO_PI); ctx.fill();
+    }, true, false, 0.48, 2.5);
+
+    const bark = this.makePBRMat(256, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#4e3c2b'; ctx.fillRect(0, 0, w, h);
+      const pal = ['#35271a', '#69523d', '#5a4431', '#2b1f14', '#435526', '#7b644c'];
+      for (let i = 0; i < 2600; i++) { ctx.fillStyle = pal[i % pal.length]; ctx.fillRect(this.rand(0, w), this.rand(0, h), this.rand(1.5, 7), this.rand(4, 44)); }
+    }, false, true, 0.92, 18, true);
+
+    const palmBark = this.makePBRMat(256, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#6f5c47'; ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        ctx.fillStyle = 'rgba(42,32,22,0.55)'; ctx.fillRect(0, y, w, 4);
+        ctx.fillStyle = 'rgba(155,136,112,0.35)'; ctx.fillRect(0, y + 4, w, 3);
+      }
+      for (let i = 0; i < 900; i++) { ctx.fillStyle = i % 2 ? 'rgba(48,38,26,0.35)' : 'rgba(128,112,92,0.28)'; ctx.fillRect(this.rand(0, w), this.rand(0, h), this.rand(1, 3), this.rand(6, 20)); }
+    }, false, true, 0.88, 12, true);
+
+    const bamboo = this.makePBRMat(128, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#537625'; ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 420; i++) { ctx.fillStyle = i % 2 ? '#6c9132' : '#3d5818'; ctx.fillRect(this.rand(0, w), this.rand(0, h), this.rand(1, 3), this.rand(8, 28)); }
+      for (let y = 0; y < h; y += 64) { ctx.fillStyle = '#2d4010'; ctx.fillRect(0, y, w, 4); ctx.fillStyle = '#b4c96d'; ctx.fillRect(0, y + 4, w, 3); }
+    }, false, false, 0.65, 10, true);
+
+    return { bark, palmBark, bamboo, clump, frond, broad, flower };
   }
 
-  addLayout(kind: 'canopy' | 'palm' | 'bamboo' | 'bush' | 'fern' | 'vines', list: number[][], size = 12): void {
+  addLayout(kind: 'canopy' | 'palm' | 'bamboo' | 'bush' | 'fern' | 'vines' | 'flower' | 'sapling' | 'log', list: number[][], size = 12): void {
     if (!list.length) return;
     const r = (a = 0, b = 1) => this.rand(a, b);
-    const parts = (kind === 'canopy' ? buildCanopyMesh(size, this.mats, r)
+    const parts = (kind === 'canopy' ? buildCanopyMesh(size, this.mats, r, size >= 16)
       : kind === 'palm' ? buildPalmMesh(this.mats, r)
       : kind === 'bamboo' ? buildBambooMesh(this.mats, r)
+      : kind === 'sapling' ? buildSaplingMesh(this.mats, r)
       : kind === 'bush' ? buildBushMesh(this.mats, r)
       : kind === 'fern' ? buildFernMesh(this.mats, r)
+      : kind === 'flower' ? buildFlowerMesh(this.mats, r)
+      : kind === 'log' ? buildLogMesh(this.mats)
       : buildVinesMesh(this.mats, r)) as Pair[];
     this.scatterChunked(kind, parts, list.length, 1, 1, 0, 0, false, list);
   }
 
-  // Splits instances into spatial chunks (4x4 grid) so off-screen chunks are frustum-culled in O(1)
   private scatterChunked(kind: string, parts: Pair[], count: number, s0: number, s1: number, cr: number, ch: number, keep: boolean, fixed?: number[][]): void {
     const pls: [number, number, number, number, number, number, number][] = [];
     if (fixed) {
@@ -242,9 +252,10 @@ export class TreeSystem {
         const x = this.rand(-this.areaHalfSize, this.areaHalfSize), z = this.rand(-this.areaHalfSize, this.areaHalfSize);
         const cl = clumpNoise(x, z, 28, this.seed * 0.01) * (0.45 + 0.55 * clumpNoise(x, z, 9, this.seed * 0.03 + 7));
         if (this.rand() > 0.28 + 1.45 * cl * cl || !this.canPlace(x, z, kind)) continue;
-        const sc = this.rand(s0, s1) * (0.85 + 0.3 * cl), v = this.rand(0.62, 1.14), pal = this.rand();
+        const sc = this.rand(s0, s1) * (0.85 + 0.3 * cl), v = this.rand(0.65, 1.12), pal = this.rand();
         let tr = v * this.rand(0.84, 1.04), tg = v * this.rand(0.94, 1.08), tb = v * this.rand(0.74, 0.94);
-        if (pal > 0.82) { tr = v * 1.02; tg = v * 1.04; tb = v * 0.64; }
+        if (kind === 'flower') { tr = this.rand(0.95, 1.15); tg = this.rand(0.65, 0.95); tb = this.rand(0.45, 0.75); }
+        else if (pal > 0.82) { tr = v * 1.02; tg = v * 1.04; tb = v * 0.64; }
         else if (pal < 0.20) { tr = v * 0.58; tg = v * 0.78; tb = v * 0.64; }
         pls.push([x, z, this.rand(0, TWO_PI), sc, tr, tg, tb]);
         if (cr > 0 && this.onTrunk) this.onTrunk(x, z, cr * sc, this.getHeight(x, z) + ch * sc);
@@ -252,7 +263,6 @@ export class TreeSystem {
     }
     if (!pls.length) { if (!keep) parts.forEach(([g]) => g.dispose()); return; }
 
-    // Group into 4x4 spatial chunks (skip chunking for small composed layouts)
     const buckets = new Map<string, typeof pls>();
     const cell = fixed ? 2048 : Math.max(120, (this.areaHalfSize * 2) / 4);
     for (const item of pls) {
@@ -265,8 +275,6 @@ export class TreeSystem {
     for (const [geom, mat] of parts) {
       const pos = geom.attributes.position.array as Float32Array, idxA = geom.index;
       const idx = idxA ? (idxA.array instanceof Uint32Array ? idxA.array : new Uint32Array(idxA.array)) : new Uint32Array(pos.length / 3).map((_, k) => k);
-
-      // Share static geometry VBOs across chunks of this mesh
       const mkStatic = (arr: Float32Array) => { const b = gl.createBuffer()!; this.buffers.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW); return b; };
       const pBuf = mkStatic(pos), nBuf = mkStatic(geom.attributes.normal.array as Float32Array), uBuf = mkStatic(geom.attributes.uv.array as Float32Array);
       const eBuf = gl.createBuffer()!; this.buffers.push(eBuf); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
@@ -275,7 +283,7 @@ export class TreeSystem {
         const n = list.length, matData = new Float32Array(n * 16), tintData = new Float32Array(n * 3);
         let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
         for (let i = 0; i < n; i++) {
-          const [x, z, ry, sc, tr, tg, tb] = list[i], y = this.getHeight(x, z) - 0.35;
+          const [x, z, ry, sc, tr, tg, tb] = list[i], y = this.getHeight(x, z) - (kind === 'log' ? -0.12 : 0.35);
           if (x < minX) minX = x; if (x > maxX) maxX = x;
           if (y < minY) minY = y; if (y > maxY) maxY = y;
           if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
@@ -322,6 +330,7 @@ export class TreeSystem {
     for (const b of this.batches) {
       if (!sphereInFrustum(this.frustum, b.cx, b.cy, b.cz, b.radius)) continue;
       gl.uniform1f(P.u('uFoliage'), b.mat.isFoliage ? 1 : 0);
+      gl.uniform1f(P.u('uSwayH'), b.mat.swayH);
       gl.bindTexture(gl.TEXTURE_2D, b.mat.tex); gl.bindVertexArray(b.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, b.indexCount, gl.UNSIGNED_INT, 0, b.instanceCount);
     }
@@ -362,7 +371,9 @@ export class TreeSystem {
       if (b.mat.isFoliage) { gl.disable(gl.CULL_FACE); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
       else { gl.enable(gl.CULL_FACE); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
       gl.uniform1f(this.prog.u('uFoliage'), b.mat.isFoliage ? 1 : 0);
+      gl.uniform1f(this.prog.u('uBark'), b.mat.isBark ? 1 : 0);
       gl.uniform1f(this.prog.u('uRough'), b.mat.roughness);
+      gl.uniform1f(this.prog.u('uSwayH'), b.mat.swayH);
       gl.uniform1f(this.prog.u('uHasNorm'), b.mat.normTex ? 1 : 0);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, b.mat.tex);
       if (b.mat.normTex) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b.mat.normTex); }
@@ -380,4 +391,37 @@ export class TreeSystem {
     this.textures.forEach(t => gl.deleteTexture(t));
     this.batches = [];
   }
+}
+
+const jHash = (n: number) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+
+export const jungleCanPlace = (ox = 0, oz = 0) => (x: number, z: number) => {
+  const d = oz - z;
+  return !(d > -8 && d < 55 && Math.abs(x - ox) < 20);
+};
+
+export function dressJungle(trees: TreeSystem, rocks: any, getHeight: (x: number, z: number) => number, ox = 0, oz = 0, mobile = false): void {
+  const at = (list: [number, number, number][]) => list.map(([x, d, sc], i) => [ox + x, oz - d, jHash(i + x) * 6.283, sc]);
+  trees.addLayout('canopy', at([[5.6, 7.5, 1.15]]), 18);
+  trees.addLayout('palm', at([[-8.5, 12, 0.85], [7, 11, 1.1], [2.5, 28, 0.8], [-4, 40, 0.92], [12, 30, 1.0]]));
+  trees.addLayout('bamboo', at([[-6.5, 17, 1.1], [-8.5, 19, 1.2], [-5.5, 21, 0.9]]));
+  trees.addLayout('canopy', at([[4, 18, 0.78], [9.5, 22, 0.88], [-10, 26, 0.92]]), 12);
+  trees.addLayout('bush', at([[-6.5, 9, 0.9], [-7.5, 11.5, 1.3], [-5.8, 13, 1], [-9, 14, 1.5], [2, 27, 1.1], [5, 25, 1.3], [7.5, 24, 1.2], [10, 20, 1.4], [-3, 30, 1.2]]));
+  trees.addLayout('flower', at([[-4.2, 8.5, 1.0], [3.8, 10.2, 1.1], [-5.2, 15.5, 0.9], [6.2, 16.0, 1.0]]));
+  const wall = (n: number, seed: number, clear: number, s0: number, s1: number): [number, number, number][] => {
+    const out: [number, number, number][] = [], want = mobile ? Math.round(n * 0.5) : n;
+    for (let i = 0; out.length < want && i < n * 6; i++) {
+      const x = (jHash(i * 3 + seed) - 0.5) * 70, d = 4 + jHash(i * 7 + seed + 1) * 66;
+      if (Math.abs(x) > clear + d * 0.12 || d > 44) out.push([x, d, s0 + jHash(i + seed + 2) * (s1 - s0)]);
+    }
+    return out;
+  };
+  trees.addLayout('canopy', at(wall(55, 11, 8, 0.65, 0.95)), 12);
+  trees.addLayout('canopy', at(wall(28, 23, 10, 0.7, 0.95)), 19);
+  trees.addLayout('palm', at(wall(25, 37, 8, 0.65, 1.05)));
+  trees.addLayout('bush', at(wall(240, 53, 5.5, 0.7, 1.5)));
+  trees.addLayout('fern', at(wall(280, 71, 4.5, 0.6, 1.25)));
+  const x = ox - 2.6, z = oz - 13;
+  rocks.addRock({ kind: 'mossRock', x, y: getHeight(x, z) - 0.15, z, scale: 1.05, yaw: 0.6, moss: 1 });
+  rocks.build();
 }

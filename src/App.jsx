@@ -143,19 +143,7 @@ void main(){
     }
   }
 
-  if(uAerial>0.01&&rawD<0.9996){
-    float z=linD(rawD);
-    float mask=smoothstep(45.,220.,z)*(1.-smoothstep(1150.,2800.,z))*uAerial;
-    float minC=min(col.r,min(col.g,col.b));
-    float maxC=max(col.r,max(col.g,col.b));
-    float luma=dot(col,vec3(0.2126,0.7152,0.0722));
-    float sat=(maxC-minC)/max(luma,0.001);
-    float veil=minC*0.44*mask*(1.-smoothstep(0.32,0.78,sat));
-    col=max(col-vec3(veil*0.95,veil*0.96,veil*1.08),vec3(0.));
-    float l2=dot(col,vec3(0.2126,0.7152,0.0722));
-    col=mix(vec3(l2),col,1.+0.40*mask);
-    col*=mix(1.,1.12,mask);
-  }
+  if(uAerial>0.01&&rawD<0.9996){float l2=dot(col,vec3(0.2126,0.7152,0.0722));col=mix(vec3(l2),col,1.12);}
 
   if(uShaft>0.001&&rawD<0.99995){
     vec4 wP=uInvVP*vec4(vec3(vUv,rawD)*2.-1.,1.);
@@ -171,7 +159,7 @@ void main(){
 
   vec3 bloom=texture(uBloomTex,vUv).rgb;
   if(any(isnan(bloom))||any(isinf(bloom)))bloom=vec3(0.);
-  vec3 c=agx((col+bloom*uBloom)*uExp*1.12);
+  vec3 c=agx((col+bloom*uBloom)*uExp*1.06);
   float cL=dot(c,vec3(0.2126,0.7152,0.0722));
   c=mix(vec3(cL),c,1.16);
   vec2 v=vUv-0.5;c*=1.-0.14*dot(v,v);
@@ -628,7 +616,7 @@ export default function App() {
         const matVP = new Float32Array(16), tmpVP = new THREE.Matrix4(), tmpInvVP = new THREE.Matrix4();
         const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
         const syncCamera = () => {
-          threeCam.updateMatrixWorld(); const e = threeCam.matrixWorld.elements;
+          threeCam.updateMatrixWorld(true); threeCam.matrixWorldInverse.copy(threeCam.matrixWorld).invert(); const e = threeCam.matrixWorld.elements;
           cam.right = [e[0], e[1], e[2]]; cam.up = [e[4], e[5], e[6]]; cam.fwd = [-e[8], -e[9], -e[10]]; cam.pos = [e[12], e[13], e[14]];
           cam.tanHalf = Math.tan((threeCam.fov * Math.PI) / 360); cam.aspect = threeCam.aspect;
           tmpVP.multiplyMatrices(threeCam.projectionMatrix, threeCam.matrixWorldInverse); matVP.set(tmpVP.elements);
@@ -645,7 +633,7 @@ export default function App() {
           const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
           const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
           updateRotateOverlay(w, h); syncMapSize();
-          const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 0.85 : 1.0);
+          const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.15 : 1.5);
           const nw = Math.max(1, Math.floor(w * dpr)), nh = Math.max(1, Math.floor(h * dpr));
           if (!force && sceneFBO && nw === viewW && nh === viewH) return;
           viewW = nw; viewH = nh; canvas.width = viewW; canvas.height = viewH;
@@ -680,8 +668,8 @@ export default function App() {
         if (window.visualViewport) window.visualViewport.addEventListener("resize", scheduleResize);
 
         const st = { autoWalk: false, autoHide: true, aerial: false };
-        const orbit = { yaw: 0.72, pitch: 0.36, dist: 420, tx: 0, ty: 20, tz: 0, pointers: new Map(), pinchDist: 0 };
-        const resetOrbit = () => { orbit.yaw = 0.72; orbit.pitch = 0.36; orbit.dist = 420; orbit.tx = 0; orbit.ty = 20; orbit.tz = 0; orbit.pointers.clear(); orbit.pinchDist = 0; };
+        const orbit = { yaw: 0.68, pitch: 0.42, dist: 380, tx: 0, ty: 18, tz: 10, pointers: new Map(), pinchDist: 0 };
+        const resetOrbit = () => { orbit.yaw = 0.68; orbit.pitch = 0.42; orbit.dist = 380; orbit.tx = 0; orbit.ty = 18; orbit.tz = 10; orbit.pointers.clear(); orbit.pinchDist = 0; };
 
         let hideTimer = null;
         const schedHide = () => { clearTimeout(hideTimer); if (st.autoHide) hideTimer = setTimeout(() => { if (st.autoHide) uiEl.classList.add("ui-hidden"); }, 3000); };
@@ -772,15 +760,15 @@ export default function App() {
 
         const resetAll = () => {
           sky.reset(); sky.setHour(13.8); sky.setWind(6.5, 0.52); sky.setStorm(false);
-          sea.reset(); sea.setParams({ wind: 6.5, clarity: 1.15, chl: 0.14 });
+          sea.reset(); sea.setParams({ wind: 6.5, clarity: 1.85, chl: 0.04 });
           sand.reset(); sand.setParams({ wind: 6.5, grainUm: 220, ironPct: 0.65, moisture: 0.06 });
-          grass.reset(); grass.setParams({ wind: 6.5, preset: 0 });
+          grass.reset(); grass.setParams({ wind: 6.5 });
           trees.reset();
           st.autoWalk = false; setAerial(false); resetOrbit();
           walker.setAuto(null).placeAt(0.0);
           walker.yaw = 0; walker.pitch = 0.04; walker._camYaw = 0; walker._camPitch = 0.04;
           walker.keys.KeyW = false; walker.keys.ShiftLeft = false;
-          refs.hour.current.value = 13.8; refs.wind.current.value = 6.5; refs.clarity.current.value = 1.15;
+          refs.hour.current.value = 13.8; refs.wind.current.value = 6.5; refs.clarity.current.value = 1.85;
           refs.storm.current.checked = false; refs.walk.current.checked = false;
         };
         refs.rst.current.onclick = resetAll;
@@ -837,13 +825,14 @@ export default function App() {
               if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = true; }
               walker.pitch = clamp(walker.pitch, -1.48, 1.48);
               walker.update(dt);
-              if (walker.pos && threeCam && !walker._skipSnap) {
-                const eyeH = walker.eyeHeight ?? walker.height ?? 1.66;
-                threeCam.position.set(walker.pos.x, terrainAdapter.height(walker.pos.x, walker.pos.z) + eyeH, walker.pos.z);
-              }
+              const eyeH = walker.eyeHeight ?? 1.66;
+              threeCam.position.set(walker.pos.x, terrainAdapter.height(walker.pos.x, walker.pos.z) + eyeH, walker.pos.z);
+              threeCam.rotation.order = "YXZ";
+              threeCam.rotation.set(walker.pitch, walker.yaw, 0);
+              walker._camYaw = walker.yaw;
+              walker._camPitch = walker.pitch;
             }
           }
-          threeCam.position.copy(threeCam.position);
           syncCamera();
 
           const px = st.aerial ? orbit.tx : cam.pos[0], pz = st.aerial ? orbit.tz : cam.pos[2];
@@ -868,8 +857,9 @@ export default function App() {
           const activeTreeShadows = Ldir[1] > 0.05 ? treeShadows : null;
           if (fIdx % 3 === 0) {
             if (activeTreeShadows) {
-              treeShadows.begin(Ldir, [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20], 48, 160);
-              trees.renderDepth(treeShadows.lightVP); treeShadows.end();
+              const shCenter = st.aerial ? [orbit.tx, 10, orbit.tz] : [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20];
+              treeShadows.begin(Ldir, shCenter, st.aerial ? 260 : 54, st.aerial ? 420 : 160);
+              trees.renderDepth(treeShadows.lightVP); rocks.renderDepth?.(treeShadows.lightVP); treeShadows.end();
               grass.setTreeShadow(treeShadows.tex, treeShadows.lightVP);
             } else grass.setTreeShadow(null, treeShadows.lightVP);
           }
@@ -916,12 +906,12 @@ export default function App() {
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bloomU[0].tex); gl.uniform1i(pComp.u.uBloomTex, 1);
           gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sceneFBO.depthTex); gl.uniform1i(pComp.u.uDepthTex, 2);
           gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, treeShadows.tex); gl.uniform1i(pComp.u.uTreeSh, 3);
-          gl.uniform2f(pComp.u.uTs, 1 / viewW, 1 / viewH); gl.uniform1f(pComp.u.uExp, sky.getExposure()); gl.uniform1f(pComp.u.uBloom, 0.19);
+          gl.uniform2f(pComp.u.uTs, 1 / viewW, 1 / viewH); gl.uniform1f(pComp.u.uExp, sky.getExposure()); gl.uniform1f(pComp.u.uBloom, 0.11);
           gl.uniform1f(pComp.u.uNear, camNear); gl.uniform1f(pComp.u.uFar, camFar); gl.uniform1f(pComp.u.uAerial, st.aerial ? 1.0 : 0.0);
           tmpInvVP.fromArray(matVP).invert();
           gl.uniformMatrix4fv(pComp.u.uInvVP, false, tmpInvVP.elements); gl.uniformMatrix4fv(pComp.u.uTreeLVP, false, treeShadows.lightVP);
           gl.uniform3fv(pComp.u.uCam, cam.pos); gl.uniform3fv(pComp.u.uSunDir, sky.state.sun); gl.uniform3fv(pComp.u.uSunCol, sky.getLighting(cam.pos).mainColor);
-          gl.uniform1f(pComp.u.uShaft, sky.state.sun[1] > 0.02 ? 0.012 * (1 - sky.state.rain) : 0);
+          gl.uniform1f(pComp.u.uShaft, !st.aerial && sky.state.sun[1] > 0.02 ? 0.006 * (1 - sky.state.rain) : 0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.bindVertexArray(null);
         };
@@ -948,7 +938,7 @@ export default function App() {
         <button className="ah" ref={refs.aerial}>Aerial: Off</button><button className="ah active" ref={refs.ah}>Auto Hide: On</button><button className="rst" ref={refs.rst}>Reset</button>
         <label>Time <input ref={refs.hour} type="range" min="0" max="24" step="0.05" defaultValue="13.8" /></label>
         <label>Wind <input ref={refs.wind} type="range" min="2" max="18" step="0.5" defaultValue="6.5" /></label>
-        <label>Clarity <input ref={refs.clarity} type="range" min="0.2" max="2.0" step="0.05" defaultValue="1.15" /></label>
+        <label>Clarity <input ref={refs.clarity} type="range" min="0.2" max="2.0" step="0.05" defaultValue="1.85" /></label>
         <label><input ref={refs.storm} type="checkbox" /> Storm</label><label><input ref={refs.walk} type="checkbox" /> Auto walk</label>
         <span className="ev-info" ref={refs.info}></span>
       </div>
