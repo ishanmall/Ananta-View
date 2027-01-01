@@ -24,8 +24,8 @@ if (typeof window !== "undefined") {
 
 const STYLES = `
 *{box-sizing:border-box}
-html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
-.ev-root{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#071420}
+html,body,#root{margin:0;padding:0;width:100vw;height:100dvh;height:100vh;overflow:hidden;background:#071420;color:#eef6fa;font:12.5px/1.35 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+.ev-root{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;background:#071420}
 .ev-root>canvas.ev-gl{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .ev-root>canvas.ev-gl.aerial{cursor:grab}
 .ev-root>canvas.ev-gl.aerial:active{cursor:grabbing}
@@ -70,7 +70,7 @@ html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;backgr
 .ev-ui input[type=range]{width:132px;accent-color:#4dd0b8}
 .ev-ui input[type=checkbox]{accent-color:#4dd0b8}
 .ev-info{font-variant-numeric:tabular-nums;opacity:.85;font-size:11px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);text-align:center}
-@media(max-width:760px),(max-height:500px){.ev-map-wrap{top:10px;left:10px;width:116px;height:116px}.ev-ui{gap:5px 7px;padding:6px 8px;font-size:11.5px}.ev-ui input[type=range]{width:50px}.ev-ui button{padding:3px 7px}.ev-info{width:100%;margin-left:0}.ev-joy{bottom:94px;width:84px;height:84px}}
+@media(max-width:960px),(max-height:540px){.ev-map-wrap{top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));width:94px;height:94px}.ev-map-tag{bottom:-15px;font-size:9px}.ev-map-bar{top:max(10px,env(safe-area-inset-top));left:calc(max(8px,env(safe-area-inset-left)) + 104px)}.ev-map-bar.open-bar{top:auto;bottom:14px;left:50%;transform:translateX(-50%)}.ev-joy{left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:84px;height:84px}.ev-menu-btn{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));width:38px;height:38px}.ev-ui{top:54px;right:max(8px,env(safe-area-inset-right));max-height:calc(100dvh - 64px);gap:6px;padding:8px 10px;font-size:11.5px}.ev-ui input[type=range]{width:96px}.ev-ui button{padding:4px 7px}.ev-info{width:100%;margin-left:0}}
 `;
 
 const BDOWN_FS = `#version 300 es
@@ -747,23 +747,25 @@ export default function App() {
         ambience.setHouse(house);
         ambience.setWaterfallPosition({ x: beachPt[0], y: 0.5, z: beachPt[1] }, { x: beachPt[0], y: 2.0, z: beachPt[1] });
 
-        let audioStarted = false, fsRequested = false;
+        let audioStarted = false;
         const enterFullscreenAndLock = () => {
-          const el = rootEl || document.documentElement;
+          const el = document.documentElement || rootEl;
           const reqFS = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-          if (reqFS && !document.fullscreenElement && !document.webkitFullscreenElement) {
-            Promise.resolve(reqFS.call(el)).then(() => {
-              if (isMobile && screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+          const inFS = !!(document.fullscreenElement || document.webkitFullscreenElement);
+          if (reqFS && !inFS) {
+            Promise.resolve(reqFS.call(el, { navigationUI: "hide" })).then(() => {
+              if (isTouch && screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
               scheduleResize();
             }).catch(() => {});
-          } else if (isMobile && screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+          } else if (isTouch && screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock("landscape").catch(() => {});
+          }
         };
-        const gestureEvs = ["pointerdown", "touchstart", "keydown"];
         const startAudioAndFullscreen = () => {
           if (!audioStarted) { audioStarted = true; sea.setAudioEnabled(true); sand.setAudioEnabled(true); ambience.unlock().catch(() => {}); ambience.setPaused(false); }
-          if (!fsRequested) { fsRequested = true; enterFullscreenAndLock(); }
-          gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
+          if (isTouch && !document.fullscreenElement && !document.webkitFullscreenElement) enterFullscreenAndLock();
         };
+        const gestureEvs = ["click", "touchend", "keydown"];
         gestureEvs.forEach(ev => window.addEventListener(ev, startAudioAndFullscreen, { passive: true }));
 
         const matVP = new Float32Array(16), tmpVP = new THREE.Matrix4(), tmpInvVP = new THREE.Matrix4();
@@ -810,7 +812,7 @@ export default function App() {
         const scheduleResize = () => {
           resizeTimers.forEach(t => clearTimeout(t)); resizeTimers.length = 0; window.scrollTo(0, 0); resize();
           resizeTimers.push(setTimeout(() => { window.scrollTo(0, 0); resize(); }, 140));
-          resizeTimers.push(setTimeout(() => { window.scrollTo(0, 0); resize(true); if (isMobile && window.innerWidth > window.innerHeight && !document.fullscreenElement) enterFullscreenAndLock(); }, 380));
+          resizeTimers.push(setTimeout(() => { window.scrollTo(0, 0); resize(true); if (isTouch && window.innerWidth > window.innerHeight && !document.fullscreenElement) enterFullscreenAndLock(); }, 380));
         };
         resize(true);
         const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
