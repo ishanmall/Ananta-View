@@ -226,7 +226,7 @@ export default function App() {
 
     const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const isMobile = false;
-    const LAND_N = 768, META_N = 512, LAND_SIZE = 1280, BLV = 4, SPOT_X = 68, SPOT_Z = 88;
+    const LAND_N = 1024, META_N = 1024, LAND_SIZE = 1280, BLV = 5, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
     const disposers = [];
 
@@ -438,7 +438,7 @@ export default function App() {
           paintMeta(rx, rz, Math.max(sx, sz) * 1.4, 1, 1.0);
         }
 
-        const rockMax = isMobile ? 160 : 260, pebMax = isMobile ? 110 : 190;
+        const rockMax = 360, pebMax = 260;
         const shoreRocks = [];
         let rc = 0;
         for (let i = 0; i < rockMax * 16 && rc < rockMax; i++) {
@@ -557,7 +557,7 @@ export default function App() {
         const syncMapSize = () => {
           if (!mapCanvas) return;
           const r = mapCanvas.getBoundingClientRect();
-          mapSz = Math.max(80, Math.round((r.width || 140) * Math.min(window.devicePixelRatio || 1, 1.5)));
+          mapSz = Math.max(80, Math.round((r.width || 140) * Math.max(1, window.devicePixelRatio || 1)));
           if (mapCanvas.width !== mapSz || mapCanvas.height !== mapSz) { mapCanvas.width = mapSz; mapCanvas.height = mapSz; }
         };
         syncMapSize();
@@ -776,7 +776,7 @@ export default function App() {
 
         let sceneFBO = null, msFbo = null, msColor = null, msDepth = null, bloomD = [], bloomU = [], viewW = 0, viewH = 0, avgFps = 60;
         const freeMS = () => { if (msFbo) gl.deleteFramebuffer(msFbo); if (msColor) gl.deleteRenderbuffer(msColor); if (msDepth) gl.deleteRenderbuffer(msDepth); msFbo = msColor = msDepth = null; };
-        const treeShadows = new ShadowMapRenderer(gl, isMobile ? 1024 : 2048);
+        const treeShadows = new ShadowMapRenderer(gl, Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096));
 
         const resizeTimers = [];
         const updateRotateOverlay = (w, h) => { if (rotEl) rotEl.classList.toggle("show", isMobile && h > w); };
@@ -793,7 +793,7 @@ export default function App() {
           freeFBO(sceneFBO); freeMS(); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
           sceneFBO = makeFBO(viewW, viewH, true);
           const sup = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-          const msN = Math.min((sup && sup[0]) || 0, isMobile ? 2 : 4);
+          const msN = Math.min((sup && sup[0]) || 0, 8);
           if (msN > 1) {
             msFbo = gl.createFramebuffer(); msColor = gl.createRenderbuffer(); msDepth = gl.createRenderbuffer();
             gl.bindRenderbuffer(gl.RENDERBUFFER, msColor); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msN, gl.RGBA16F, viewW, viewH);
@@ -820,8 +820,8 @@ export default function App() {
         if (window.visualViewport) window.visualViewport.addEventListener("resize", scheduleResize);
 
         const st = { autoWalk: false, autoHide: true, aerial: false };
-        const orbit = { yaw: 0.42, pitch: 0.34, dist: 46, tx: peakX, ty: houseY + 4.5, tz: peakZ + 1.5, pointers: new Map(), pinchDist: 0 };
-        const resetOrbit = () => { orbit.yaw = 0.42; orbit.pitch = 0.34; orbit.dist = 46; orbit.tx = peakX; orbit.ty = houseY + 4.5; orbit.tz = peakZ + 1.5; orbit.pointers.clear(); orbit.pinchDist = 0; };
+        const orbit = { yaw: 0.42, pitch: 0.34, dist: 540, tx: 0, ty: 22, tz: 0, pointers: new Map(), pinchDist: 0 };
+        const resetOrbit = () => { orbit.yaw = 0.42; orbit.pitch = 0.34; orbit.dist = 540; orbit.tx = 0; orbit.ty = 22; orbit.tz = 0; orbit.pointers.clear(); orbit.pinchDist = 0; };
 
         let hideTimer = null;
         const schedHide = () => {
@@ -846,11 +846,12 @@ export default function App() {
           if (on) {
             if (document.pointerLockElement) document.exitPointerLock();
             walker.pointerLock = false;
-            const nearHouse = Math.hypot(cam.pos[0] - peakX, cam.pos[2] - peakZ) < 65;
-            orbit.tx = nearHouse ? peakX : cam.pos[0];
-            orbit.tz = nearHouse ? peakZ + 1.5 : cam.pos[2];
-            orbit.ty = nearHouse ? houseY + 4.5 : Math.max(sampleH(orbit.tx, orbit.tz) + 10, 16);
-            orbit.dist = nearHouse ? 46 : 160;
+            orbit.tx = 0;
+            orbit.ty = 22;
+            orbit.tz = 0;
+            orbit.yaw = sky.getAlignedYaw() + Math.PI;
+            orbit.pitch = 0.32;
+            orbit.dist = 540;
           } else if (!isMobile) walker.pointerLock = true;
         };
         refs.aerial.current.onclick = () => setAerial(!st.aerial);
@@ -896,8 +897,8 @@ export default function App() {
           if (st.aerial) {
             const prev = orbit.pointers.get(e.pointerId); if (!prev) return;
             const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY; if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 8) prev.moved = true;
-            if (orbit.pointers.size === 1) { orbit.yaw -= dx * 0.0055; orbit.pitch = clamp(orbit.pitch + dy * 0.0048, -0.65, 1.48); }
-            else if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()], d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (orbit.pinchDist > 1) orbit.dist = clamp(orbit.dist * (orbit.pinchDist / Math.max(d, 1)), 65, 1150); orbit.pinchDist = d; }
+            if (orbit.pointers.size === 1) { orbit.yaw -= dx * 0.0055; orbit.pitch = clamp(orbit.pitch + dy * 0.0048, 0.04, 1.52); }
+            else if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()], d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (orbit.pinchDist > 1) orbit.dist = clamp(orbit.dist * (orbit.pinchDist / Math.max(d, 1)), 28, 1150); orbit.pinchDist = d; }
             return;
           }
           if (!lookPtr || e.pointerId !== lookPtr.id) return;
@@ -919,13 +920,13 @@ export default function App() {
           }
           if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null;
         };
-        const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 65, 1150); };
+        const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 28, 1150); };
         canvas.addEventListener("pointerdown", onCanvasDown); canvas.addEventListener("pointermove", onCanvasMove);
         canvas.addEventListener("pointerup", onCanvasUp); canvas.addEventListener("pointercancel", onCanvasUp); canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
 
         const syncWind = w => { sky.setWind(w); sea.setParams({ wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w }); };
         uiEl.querySelectorAll("[data-h]").forEach(b => {
-          b.onclick = () => { const h = +b.dataset.h; refs.hour.current.value = h; sky.setHour(h); if (!st.aerial) walker.yaw = sky.getAlignedYaw(); };
+          b.onclick = () => { const h = +b.dataset.h; refs.hour.current.value = h; sky.setHour(h); if (!st.aerial) walker.yaw = sky.getAlignedYaw(); else orbit.yaw = sky.getAlignedYaw() + Math.PI; };
         });
         refs.hour.current.oninput = e => sky.setHour(+e.target.value);
         refs.wind.current.oninput = e => syncWind(+e.target.value);
@@ -986,7 +987,7 @@ export default function App() {
           if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.25; walker.keys.KeyS = joy.y < -0.25; walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25; }
           const keyPitch = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0), keyYaw = (lookKeys.left ? 1 : 0) - (lookKeys.right ? 1 : 0);
           if (keyPitch !== 0 || keyYaw !== 0) {
-            if (st.aerial) { orbit.yaw += keyYaw * 1.35 * dt; orbit.pitch = clamp(orbit.pitch - keyPitch * 1.15 * dt, -0.65, 1.48); }
+            if (st.aerial) { orbit.yaw += keyYaw * 1.35 * dt; orbit.pitch = clamp(orbit.pitch - keyPitch * 1.15 * dt, 0.04, 1.52); }
             else { walker.yaw += keyYaw * 1.65 * dt; walker.pitch = clamp(walker.pitch + keyPitch * 1.35 * dt, -1.48, 1.48); }
           }
 
@@ -994,9 +995,8 @@ export default function App() {
           if (!sky.state.paused) {
             if (st.aerial) {
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
-              if (panFwd !== 0 || panRight !== 0) { const spd = orbit.dist * 0.42 * dt, sY = Math.sin(orbit.yaw), cY = Math.cos(orbit.yaw); orbit.tx = clamp(orbit.tx + (-sY * panFwd + cY * panRight) * spd, -460, 460); orbit.tz = clamp(orbit.tz + (-cY * panFwd - sY * panRight) * spd, -460, 460); }
-              const nearHouse = Math.hypot(orbit.tx - peakX, orbit.tz - peakZ) < 28;
-              const baseTy = nearHouse ? houseY + 4.2 : Math.max(sampleH(orbit.tx, orbit.tz) + 10, 16);
+              if (panFwd !== 0 || panRight !== 0) { const spd = orbit.dist * 0.42 * dt, sY = Math.sin(orbit.yaw), cY = Math.cos(orbit.yaw); orbit.tx = clamp(orbit.tx + (-sY * panFwd + cY * panRight) * spd, -560, 560); orbit.tz = clamp(orbit.tz + (-cY * panFwd - sY * panRight) * spd, -560, 560); }
+              const baseTy = Math.max(sampleH(orbit.tx, orbit.tz) * 0.45 + 14, 20);
               orbit.ty = lerp(orbit.ty, baseTy, Math.min(1, dt * 5));
               const cosP = Math.cos(orbit.pitch), sinP = Math.sin(orbit.pitch);
               const cx = orbit.tx + Math.sin(orbit.yaw) * cosP * orbit.dist;
@@ -1032,15 +1032,15 @@ export default function App() {
 
           const fIdx = frameIdx++, sSt = sky.state, Ldir = sSt.sun[1] > -0.03 ? sSt.sun : sSt.moon;
           const activeTreeShadows = Ldir[1] > 0.05 ? treeShadows : null;
-          if (fIdx % 3 === 0) {
+          if (true) {
             if (activeTreeShadows) {
               const shCenter = st.aerial ? [orbit.tx, 10, orbit.tz] : [cam.pos[0] + cam.fwd[0] * 20, cam.pos[1], cam.pos[2] + cam.fwd[2] * 20];
-              treeShadows.begin(Ldir, shCenter, st.aerial ? 260 : 54, st.aerial ? 420 : 160);
+              treeShadows.begin(Ldir, shCenter, st.aerial ? 460 : 54, st.aerial ? 720 : 160);
               trees.renderDepth(treeShadows.lightVP); rocks.renderDepth?.(treeShadows.lightVP); house.renderDepth(treeShadows.lightVP); treeShadows.end();
               grass.setTreeShadow(treeShadows.tex, treeShadows.lightVP);
             } else grass.setTreeShadow(null, treeShadows.lightVP);
           }
-          if ((fIdx & 3) === 0) grass.renderShadow(cam, landTex, metaTex);
+          grass.renderShadow(cam, landTex, metaTex);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, msFbo || sceneFBO.fb);
           gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);

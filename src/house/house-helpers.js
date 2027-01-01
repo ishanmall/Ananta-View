@@ -321,12 +321,9 @@ export function buildHouseMeshes() {
   for (let i = 0; i < steps; i++) {
     opaque.addBox(1.85, 0.07, stepRun + 0.04, -4.55, (i + 1) * stepRise - 0.035, startZ - (i + 0.5) * stepRun, PAL.oak, 1.38);
   }
-  [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]].forEach(([px, pz]) => {
-    opaque.addBox(0.07, 6.5, 0.07, -2.85 + px, 3.25, -1.1 + pz, PAL.metal, 6.28);
-  });
-  glass.addBox(1.32, 6.5, 0.03, -2.85, 3.25, -1.78, PAL.glass, 0.08);
-  glass.addBox(0.03, 6.5, 1.32, -3.53, 3.25, -1.1, PAL.glass, 0.08);
-  glass.addBox(0.03, 6.5, 1.32, -2.17, 3.25, -1.1, PAL.glass, 0.08);
+  // Lift removed: fill former elevator shaft with walkable 2nd-floor slab + oak flooring
+  opaque.addBox(1.55, 0.18, 1.55, -2.85, 3.31, -1.1, PAL.concrete, 4.82);
+  opaque.addBox(1.52, 0.04, 1.52, -2.85, 3.42, -1.1, PAL.oak, 1.38);
 
   // --- F. SECOND FLOOR, BALCONY, ENSUITE BATHROOM & STUDY ---
   const f2Y = 3.4, f2H = 3.2;
@@ -347,6 +344,10 @@ export function buildHouseMeshes() {
   glass.addBox(5.37, 1.05, 0.03, 3.16, 3.96, -0.22, PAL.glass, 0.08);
   opaque.addBox(5.37, 0.05, 0.06, 3.16, 4.49, -0.22, PAL.metal, 6.28);
 
+  // ananta-balcony-deck: solid cantilevered balcony slab + oak decking + soffit trim
+  opaque.addBox(6.15, 0.20, 2.38, -2.80, 3.30, 6.18, PAL.concrete, 4.82);
+  opaque.addBox(6.08, 0.04, 2.30, -2.80, 3.42, 6.18, PAL.oak, 1.38);
+  opaque.addBox(6.15, 0.08, 0.08, -2.80, 3.40, 7.36, PAL.metal, 6.26);
   opaque.addBox(2.8, f2H, wT, -4.6, f2Y + f2H / 2, 5.0, PAL.stucco, 0.82);
   opaque.addBox(2.6, 0.7, wT, -1.9, f2Y + 2.85, 5.0, PAL.stucco, 0.82);
   opaque.addBox(1.4, f2H, wT, 0.1, f2Y + f2H / 2, 5.0, PAL.stucco, 0.82);

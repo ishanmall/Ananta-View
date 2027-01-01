@@ -83,9 +83,17 @@ void main() {
   vec3 alb = pow(max(vCol.rgb, vec3(0.001)), vec3(2.2));
   float metal = 0.0;
 
-  // Triplanar local UV
+  // ananta-ultra-house: Triplanar local UV + micro-surface bump perturbation
   vec3 an = abs(N);
   vec2 uv = an.y > 0.6 ? vL.xz : (an.x > 0.6 ? vL.zy : vL.xy);
+  float hC = fbm(uv * 16.0);
+  float hX = fbm((uv + vec2(0.012, 0.0)) * 16.0) - hC;
+  float hY = fbm((uv + vec2(0.0, 0.012)) * 16.0) - hC;
+  float bumpAmt = matId == 0 ? 0.14 : (matId == 1 || matId == 2 ? 0.22 : (matId == 4 ? 0.18 : (matId == 5 ? 0.25 : 0.04)));
+  vec3 T = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : (an.x > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
+  vec3 B = normalize(cross(N, T));
+  T = normalize(cross(B, N));
+  N = normalize(N - (T * hX + B * hY) * bumpAmt);
 
   if (matId == 0) {
     // Architectural stucco micro-grain
@@ -191,7 +199,9 @@ void main() {
   vec3 lightCol = sunUp ? uSunCol * 3.1 : uMoonCol * 2.1;
   vec3 H = normalize(L + V);
 
-  alb *= mix(1.0, 0.84, uRain);
+  // Subtle floor/ceiling contact AO for architectural depth
+  float floorAO = smoothstep(0.0, 0.32, fract(max(vL.y, 0.0) / 3.4) * 3.4);
+  alb *= mix(0.86, 1.0, floorAO) * mix(1.0, 0.84, uRain);
   rough = clamp(mix(rough, 0.14, uRain * 0.65), 0.06, 0.96);
   float sh = sampleShadow(vW, N, L);
 

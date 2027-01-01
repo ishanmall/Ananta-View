@@ -68,7 +68,7 @@ export class HouseSystem {
 
   frontOpen = false;
   patioOpen = false;
-  balconyOpen = false;
+  balconyOpen = true;
   fridgeOpen = false;
   wardrobeOpen = false;
   blindsDown = false;
@@ -90,7 +90,7 @@ export class HouseSystem {
 
   private frontP = 0;
   private patioP = 0;
-  private balconyP = 0;
+  private balconyP = 1;
   private fridgeP = 0;
   private wardP = 0;
   private blindsP = 0;
@@ -193,11 +193,6 @@ export class HouseSystem {
         id: "bbq", cx: -5.1, cy: 0.85, cz: -6.8, hx: 0.7, hy: 0.65, hz: 0.5,
         getLabel: () => `BBQ Grill — [E] to ${this.bbqOn ? "Extinguish" : "Light"}`,
         onUse: () => { this.bbqOn = !this.bbqOn; return { message: `BBQ Grill ${this.bbqOn ? "Lit" : "Off"}` }; }
-      },
-      {
-        id: "elevator", cx: -2.85, cy: 2.4, cz: -1.1, hx: 0.9, hy: 3.6, hz: 0.9,
-        getLabel: () => `Glass Elevator — [E] to go ${this.elevTarget === 0 ? "Upstairs" : "Downstairs"}`,
-        onUse: () => { this.elevTarget = this.elevTarget === 0 ? 1 : 0; return { message: `Elevator moving to ${this.elevTarget === 1 ? "2nd Floor" : "Ground Floor"}` }; }
       },
       {
         id: "tv", cx: 5.75, cy: 1.55, cz: 1.8, hx: 0.45, hy: 0.75, hz: 1.15,
@@ -321,11 +316,6 @@ export class HouseSystem {
 
     const relY = currentFeetY - this.origin.y;
 
-    // Elevator platform
-    if (Math.abs(lx - (-2.85)) < 0.68 && Math.abs(lz - (-1.1)) < 0.68) {
-      return this.origin.y + this.elevY + 0.08;
-    }
-
     // Walkable staircase
     if (lx >= -5.65 && lx <= -3.55 && lz >= -2.75 && lz <= 2.35) {
       const t = Math.max(0, Math.min(1, (2.2 - lz) / 4.8));
@@ -334,9 +324,9 @@ export class HouseSystem {
 
     // Upper floor (respects stairwell & lift cutout)
     if (relY > 2.0) {
-      const onBalcony = lz >= 4.7 && lz <= 7.35 && lx >= -5.85 && lx <= 0.25;
+      const onBalcony = lz >= 4.55 && lz <= 7.35 && lx >= -5.85 && lx <= 0.25;
       const onBackLeft = lx >= -5.85 && lx <= -2.1 && lz >= -4.85 && lz <= -2.55;
-      const onLiftBack = lx >= -3.6 && lx <= -2.1 && lz >= -2.6 && lz <= -1.78;
+      const onLiftBack = lx >= -3.6 && lx <= -2.05 && lz >= -2.6 && lz <= -0.35;
       const onRightBed = lx >= -2.1 && lx <= 5.85 && lz >= -4.85 && lz <= -0.2;
       const onFrontMezz = lx >= -3.6 && lx <= 0.45 && lz >= -0.4 && lz <= 4.9;
       if (onBalcony || onBackLeft || onLiftBack || onRightBed || onFrontMezz) {
@@ -382,11 +372,7 @@ export class HouseSystem {
     const boxes: Array<[number, number, number, number]> = [
       // Left & Right full-height exterior walls
       [-6.16, -5.84, -5.15, 5.15],
-      [5.84, 6.16, -5.15, 5.15],
-      // Elevator glass shaft walls (back, left, right; open at front z = -0.42)
-      [-3.58, -2.12, -1.86, -1.70],
-      [-3.60, -3.46, -1.82, -0.42],
-      [-2.24, -2.10, -1.82, -0.42]
+      [5.84, 6.16, -5.15, 5.15]
     ];
 
     if (!up) {
