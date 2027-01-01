@@ -878,7 +878,7 @@ export default function App() {
 
         const setJoy = (cx, cy) => {
           if (!joyEl || !joyKnob) return;
-          const r = joy.rect || joyEl.getBoundingClientRect(), maxR = Math.max(20, r.width * 0.38);
+          const r = joy.rect || joyEl.getBoundingClientRect(), maxR = Math.max(24, r.width * 0.42);
           let dx = cx - (r.left + r.width * 0.5), dy = cy - (r.top + r.height * 0.5);
           const d = Math.hypot(dx, dy); if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
           joy.x = dx / maxR; joy.y = -dy / maxR;
@@ -929,7 +929,7 @@ export default function App() {
             if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()]; orbit.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); }
             return;
           }
-          if (document.pointerLockElement !== canvas) { try { canvas.setPointerCapture(e.pointerId); } catch {} lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
+          if (document.pointerLockElement !== canvas && !lookPtr && e.pointerId !== joy.id) { try { canvas.setPointerCapture(e.pointerId); } catch {} lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
         };
         const onCanvasMove = e => {
           if (st.aerial) {
@@ -1024,7 +1024,7 @@ export default function App() {
           const dt = Math.min((now - lastT) / 1000, 0.033); lastT = now;
           if (dt > 0.001) avgFps = lerp(avgFps, 1 / dt, 0.06);
 
-          if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.15; walker.keys.KeyS = joy.y < -0.15; walker.keys.KeyD = joy.x > 0.15; walker.keys.KeyA = joy.x < -0.15; }
+          if (joy.id !== null) { walker.keys.KeyW = joy.y > 0.08; walker.keys.KeyS = joy.y < -0.08; walker.keys.KeyD = joy.x > 0.08; walker.keys.KeyA = joy.x < -0.08; }
           const keyPitch = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0), keyYaw = (lookKeys.left ? 1 : 0) - (lookKeys.right ? 1 : 0);
           if (keyPitch !== 0 || keyYaw !== 0) {
             if (st.aerial) { orbit.yaw += keyYaw * 1.35 * dt; orbit.pitch = clamp(orbit.pitch - keyPitch * 1.15 * dt, 0.04, 1.52); }
@@ -1035,8 +1035,8 @@ export default function App() {
           if (!sky.state.paused) {
             if (st.aerial) {
               if (orbitDelta.x !== 0 || orbitDelta.y !== 0) {
-                orbit.yaw -= orbitDelta.x * 0.0062;
-                orbit.pitch = clamp(orbit.pitch + orbitDelta.y * 0.0054, 0.04, 1.52);
+                orbit.yaw -= orbitDelta.x * (isTouch ? 0.0042 : 0.0055);
+                orbit.pitch = clamp(orbit.pitch + orbitDelta.y * (isTouch ? 0.0036 : 0.0048), 0.04, 1.52);
                 orbitDelta.x = 0; orbitDelta.y = 0;
               }
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
@@ -1051,9 +1051,10 @@ export default function App() {
               threeCam.lookAt(orbit.tx, orbit.ty, orbit.tz);
             } else {
               if (lookDelta.x !== 0 || lookDelta.y !== 0) {
-                const sens = isTouch ? 0.0056 : 0.0048;
-                walker.yaw -= lookDelta.x * sens;
-                walker.pitch = clamp(walker.pitch - lookDelta.y * sens, -1.48, 1.48);
+                const sensX = isTouch ? 0.0038 : 0.0048;
+                const sensY = isTouch ? 0.0032 : 0.0048;
+                walker.yaw -= lookDelta.x * sensX;
+                walker.pitch = clamp(walker.pitch - lookDelta.y * sensY, -1.48, 1.48);
                 lookDelta.x = 0; lookDelta.y = 0;
               }
               if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = false; }
