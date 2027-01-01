@@ -889,40 +889,35 @@ export default function App() {
           if (joyKnob) joyKnob.style.transform = "translate3d(0,0,0)";
           walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false;
         };
-        const onJoyTouchStart = e => {
+        const onJoyDown = e => {
           e.preventDefault(); e.stopPropagation();
-          const t = e.changedTouches[0]; if (!t) return;
-          joy.id = t.identifier; joy.rect = joyEl.getBoundingClientRect();
-          setJoy(t.clientX, t.clientY);
+          if (joy.id !== null) return;
+          joy.id = e.pointerId;
+          joy.rect = joyEl.getBoundingClientRect();
+          try { joyEl.setPointerCapture(e.pointerId); } catch {}
+          setJoy(e.clientX, e.clientY);
         };
-        const onJoyTouchMove = e => {
-          if (joy.id === null) return;
-          for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (t.identifier === joy.id) { e.preventDefault(); e.stopPropagation(); setJoy(t.clientX, t.clientY); break; }
-          }
+        const onJoyMove = e => {
+          if (e.pointerId !== joy.id) return;
+          e.preventDefault(); e.stopPropagation();
+          setJoy(e.clientX, e.clientY);
         };
-        const onJoyTouchEnd = e => {
-          if (joy.id === null) return;
-          for (let i = 0; i < e.changedTouches.length; i++) {
-            if (e.changedTouches[i].identifier === joy.id) { e.preventDefault(); e.stopPropagation(); resetJoy(); break; }
-          }
+        const onJoyUp = e => {
+          if (e.pointerId !== joy.id) return;
+          e.stopPropagation();
+          try { if (joyEl.hasPointerCapture(e.pointerId)) joyEl.releasePointerCapture(e.pointerId); } catch {}
+          resetJoy();
         };
-        const onJoyDown = e => { if (e.pointerType === "touch") return; e.stopPropagation(); joy.id = e.pointerId; joy.rect = joyEl.getBoundingClientRect(); try { joyEl.setPointerCapture(e.pointerId); } catch {} setJoy(e.clientX, e.clientY); };
-        const onJoyMove = e => { if (e.pointerType === "touch") return; if (e.pointerId === joy.id) { e.stopPropagation(); setJoy(e.clientX, e.clientY); } };
-        const onJoyUp = e => { if (e.pointerType === "touch") return; if (e.pointerId === joy.id) { e.stopPropagation(); resetJoy(); } };
         if (joyEl) {
-          joyEl.addEventListener("touchstart", onJoyTouchStart, { passive: false });
-          joyEl.addEventListener("touchmove", onJoyTouchMove, { passive: false });
-          joyEl.addEventListener("touchend", onJoyTouchEnd, { passive: false });
-          joyEl.addEventListener("touchcancel", onJoyTouchEnd, { passive: false });
-          joyEl.addEventListener("pointerdown", onJoyDown);
-          joyEl.addEventListener("pointermove", onJoyMove, { passive: true });
+          joyEl.addEventListener("pointerdown", onJoyDown, { passive: false });
+          joyEl.addEventListener("pointermove", onJoyMove, { passive: false });
           joyEl.addEventListener("pointerup", onJoyUp);
           joyEl.addEventListener("pointercancel", onJoyUp);
+          joyEl.addEventListener("lostpointercapture", onJoyUp);
         }
 
         const onCanvasDown = e => {
+          if (e.pointerType === "touch") e.preventDefault();
           if (st.aerial) {
             try { canvas.setPointerCapture(e.pointerId); } catch {}
             orbit.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false });
@@ -932,6 +927,7 @@ export default function App() {
           if (document.pointerLockElement !== canvas && !lookPtr && e.pointerId !== joy.id) { try { canvas.setPointerCapture(e.pointerId); } catch {} lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
         };
         const onCanvasMove = e => {
+          if (e.pointerType === "touch") e.preventDefault();
           if (st.aerial) {
             const prev = orbit.pointers.get(e.pointerId); if (!prev) return;
             const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY; if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 8) prev.moved = true;
@@ -961,8 +957,12 @@ export default function App() {
           if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null;
         };
         const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 28, 1150); };
-        canvas.addEventListener("pointerdown", onCanvasDown); canvas.addEventListener("pointermove", onCanvasMove, { passive: true });
-        canvas.addEventListener("pointerup", onCanvasUp); canvas.addEventListener("pointercancel", onCanvasUp); canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
+        canvas.addEventListener("pointerdown", onCanvasDown, { passive: false });
+        canvas.addEventListener("pointermove", onCanvasMove, { passive: false });
+        canvas.addEventListener("pointerup", onCanvasUp);
+        canvas.addEventListener("pointercancel", onCanvasUp);
+        canvas.addEventListener("lostpointercapture", onCanvasUp);
+        canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
 
         const syncWind = w => { sky.setWind(w); sea.setParams({ wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w }); };
         uiEl.querySelectorAll("[data-h]").forEach(b => {
@@ -1007,8 +1007,8 @@ export default function App() {
           window.removeEventListener("keydown", onLookKeyDown); window.removeEventListener("keyup", onLookKeyUp);
           gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
           wakeEvs.forEach(ev => window.removeEventListener(ev, wakeUI)); uiEl.removeEventListener("input", wakeUI);
-          if (joyEl) { joyEl.removeEventListener("touchstart", onJoyTouchStart); joyEl.removeEventListener("touchmove", onJoyTouchMove); joyEl.removeEventListener("touchend", onJoyTouchEnd); joyEl.removeEventListener("touchcancel", onJoyTouchEnd); joyEl.removeEventListener("pointerdown", onJoyDown); joyEl.removeEventListener("pointermove", onJoyMove); joyEl.removeEventListener("pointerup", onJoyUp); joyEl.removeEventListener("pointercancel", onJoyUp); }
-          canvas.removeEventListener("pointerdown", onCanvasDown); canvas.removeEventListener("pointermove", onCanvasMove); canvas.removeEventListener("pointerup", onCanvasUp); canvas.removeEventListener("pointercancel", onCanvasUp); canvas.removeEventListener("wheel", onCanvasWheel);
+          if (joyEl) { joyEl.removeEventListener("pointerdown", onJoyDown); joyEl.removeEventListener("pointermove", onJoyMove); joyEl.removeEventListener("pointerup", onJoyUp); joyEl.removeEventListener("pointercancel", onJoyUp); joyEl.removeEventListener("lostpointercapture", onJoyUp); }
+          canvas.removeEventListener("pointerdown", onCanvasDown); canvas.removeEventListener("pointermove", onCanvasMove); canvas.removeEventListener("pointerup", onCanvasUp); canvas.removeEventListener("pointercancel", onCanvasUp); canvas.removeEventListener("lostpointercapture", onCanvasUp); canvas.removeEventListener("wheel", onCanvasWheel);
           ambience.dispose(); walker.dispose();
           [pBDown, pBUp, pComp].forEach(p => gl.deleteProgram(p.p));
           gl.deleteVertexArray(fsqVAO); gl.deleteTexture(landTex); gl.deleteTexture(metaTex);
