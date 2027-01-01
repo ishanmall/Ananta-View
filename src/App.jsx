@@ -744,6 +744,7 @@ export default function App() {
         walker.placeAt(0.0);
 
         const ambience = new Ambience({ camera: threeCam, trail: trailAdapter, terrain: terrainAdapter, walker, doc: null });
+        ambience.setHouse(house);
         ambience.setWaterfallPosition({ x: beachPt[0], y: 0.5, z: beachPt[1] }, { x: beachPt[0], y: 2.0, z: beachPt[1] });
 
         let audioStarted = false, fsRequested = false;
@@ -976,7 +977,7 @@ export default function App() {
           house.dispose(); trees.dispose(); grass.dispose(); rocks.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
         });
 
-        let lastT = performance.now(), hudT = 0, frameIdx = 0;
+        let lastT = performance.now(), hudT = 0, frameIdx = 0, wasInsideHouse = false;
         const frame = now => {
           if (!alive) return;
           rafId = requestAnimationFrame(frame);
@@ -991,7 +992,7 @@ export default function App() {
             else { walker.yaw += keyYaw * 1.65 * dt; walker.pitch = clamp(walker.pitch + keyPitch * 1.35 * dt, -1.48, 1.48); }
           }
 
-          sky.update(dt, d => sea.playThunder(d));
+          sky.update(dt, d => { if (!wasInsideHouse) sea.playThunder(d); });
           if (!sky.state.paused) {
             if (st.aerial) {
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
@@ -1019,6 +1020,15 @@ export default function App() {
           const seaProx = st.aerial ? 0.85 : 1 - smoothstep(0.5, 14.0, landY);
           ambience.setLayerTrim("birds", lerp(0, -24, seaProx)); ambience.setLayerTrim("cicada", lerp(0, -22, seaProx)); ambience.setLayerTrim("crickets", lerp(0, -22, seaProx));
           ambience.setLayerTrim("insectEvent", lerp(0, -24, seaProx)); ambience.setLayerTrim("rustle", lerp(0, -14, seaProx)); ambience.setLayerTrim("falls", lerp(-10, 4, seaProx)); ambience.setLayerTrim("brook", lerp(-8, 2, seaProx));
+          const insideHouse = !st.aerial && house.isInside(cam.pos[0], cam.pos[1], cam.pos[2]);
+          if (insideHouse !== wasInsideHouse) {
+            wasInsideHouse = insideHouse;
+            ambience.setInsideHouse(insideHouse);
+            if (audioStarted) {
+              sea.setAudioEnabled(!insideHouse);
+              sand.setAudioEnabled(!insideHouse);
+            }
+          }
           ambience.update(dt);
 
           if (!st.aerial) { const isRun = walker.runBlend > 0.35 || st.autoWalk; sand.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun); grass.trackStep(px, pz, 1.66, landY, lInf.beachTop, isRun); }

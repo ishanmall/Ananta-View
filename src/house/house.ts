@@ -309,6 +309,13 @@ export class HouseSystem {
     if (this.fanOn) this.fanAngle += dt * 7.5;
   }
 
+  isInside(wx: number, wy: number, wz: number): boolean {
+    const lx = wx - this.origin.x;
+    const ly = wy - this.origin.y;
+    const lz = wz - this.origin.z;
+    return lx >= -6.0 && lx <= 6.0 && lz >= -5.0 && lz <= 5.0 && ly >= -0.2 && ly <= 6.8;
+  }
+
   getFloorY(wx: number, wz: number, currentFeetY: number): number | null {
     const lx = wx - this.origin.x;
     const lz = wz - this.origin.z;
