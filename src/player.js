@@ -32,6 +32,7 @@ const EPS = 1e-9, MOVE_EPSILON = 1e-4, DEFAULT_SKIN = 0.018, DEFAULT_STEP_HEIGHT
 const CIRCLE = 0, CAPSULE = 1, BOX = 2;
 const EYE = 1.66, GROUND_ACCEL = 14.0, GROUND_BRAKE = 14.0, AIR_STEER = 2.5, AIR_DRAG = 0.18, STRAFE_SCALE = 0.90, BACKWARD_SCALE = 0.85;
 const PLAYER_RADIUS = 0.32, PLAYER_HEADROOM = 0.14, MAX_SLOPE = 0.72, TAKEOFF_TIME = 0.14, LAND_TIME = 0.18, GRAVITY = 12.0;
+const LOOK_SMOOTH = 24.0, CAM_POS_SMOOTH = 28.0, MAX_MOUSE_DELTA = 120;
 
 const fract = (v) => v - Math.floor(v);
 const response = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -440,6 +441,7 @@ export class Walker {
     this.camera = camera; this.terrain = terrain; this.trail = trail; this.collision = collision;
     this.radius = PLAYER_RADIUS; this.height = EYE + PLAYER_HEADROOM;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
+    this._camPos = new THREE.Vector3(); this._camYaw = 0; this._camPitch = 0;
     this.yaw = 0; this.pitch = 0; this.bobPhase = 0; this.dist = 0; this.speed = 0;
     this.stepLength = WALK_STEP_LENGTH; this._paceBlend = 0; this.runBlend = 0; this.slopeGrade = 0; this.slopeFactor = 1; this.gaitBounce = 0;
     this.grounded = true; this.verticalVelocity = 0; this.jumpState = 'grounded'; this.jumpTime = 0;
@@ -454,34 +456,36 @@ export class Walker {
   placeAt(t) {
     const p = this.trail.pointAt(t, this._tmp), tan = this.trail.tangentAt(t, this._ahead);
     this.pos.set(p.x, this.terrain.height(p.x, p.z) + EYE, p.z);
-    this.yaw = Math.atan2(-tan.x, -tan.z); this.pitch = -0.05; this.vel.set(0, 0, 0);
+    this.yaw = Math.atan2(-tan.x, -tan.z); this.pitch = -0.05;
+    this._camYaw = this.yaw; this._camPitch = this.pitch; this._camPos.copy(this.pos);
+    this.vel.set(0, 0, 0);
     this.speed = 0; this._paceBlend = 0; this.runBlend = 0; this.slopeGrade = 0; this.slopeFactor = 1; this.stepLength = WALK_STEP_LENGTH;
     this.verticalVelocity = 0; this.grounded = true; this.jumpState = 'grounded'; this.jumpTime = 0;
     this.jumpCrouch = 0; this.jumpTakeoff = 0; this.jumpAir = 0; this.jumpLand = 0; this.jumpHeight = 0;
-    this.camera.position.copy(this.pos); return this;
+    this.camera.position.copy(this.pos); this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ'); return this;
   }
 
   attach(dom) {
     this.dom = dom;
-    let drag = false, lx = 0, ly = 0;
     const down = (e) => { this.keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); };
     const up = (e) => { this.keys[e.code] = false; };
-    const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; drag = false; };
-    const pdown = (e) => { if (e.button === 0 && e.pointerType === 'mouse') { drag = true; lx = e.clientX; ly = e.clientY; } };
-    const pup = () => { drag = false; };
+    const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; };
     const click = () => { if (!this.pointerLock || document.pointerLockElement === dom) return; const r = dom.requestPointerLock(); if (r && r.catch) r.catch(() => {}); };
     const lock = () => { this.enabled = document.pointerLockElement === dom; if (!this.enabled) clear(); };
     const move = (e) => {
-      if (this.enabled) { this.yaw -= e.movementX * 0.0024; this.pitch = clamp(this.pitch - e.movementY * 0.0024, -1.35, 1.35); }
-      else if (drag) { const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; this.yaw -= dx * 0.004; this.pitch = clamp(this.pitch - dy * 0.004, -1.35, 1.35); }
+      if (!this.enabled) return;
+      const mx = clamp(e.movementX || 0, -MAX_MOUSE_DELTA, MAX_MOUSE_DELTA);
+      const my = clamp(e.movementY || 0, -MAX_MOUSE_DELTA, MAX_MOUSE_DELTA);
+      this.yaw -= mx * 0.0022;
+      this.pitch = clamp(this.pitch - my * 0.0022, -1.48, 1.48);
     };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', clear);
-    window.addEventListener('mousemove', move); window.addEventListener('mouseup', pup);
-    dom.addEventListener('pointerdown', pdown); dom.addEventListener('click', click); document.addEventListener('pointerlockchange', lock);
+    window.addEventListener('mousemove', move, { passive: true });
+    dom.addEventListener('click', click); document.addEventListener('pointerlockchange', lock);
     this._detach = () => {
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', clear);
-      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', pup);
-      dom.removeEventListener('pointerdown', pdown); dom.removeEventListener('click', click); document.removeEventListener('pointerlockchange', lock);
+      window.removeEventListener('mousemove', move);
+      dom.removeEventListener('click', click); document.removeEventListener('pointerlockchange', lock);
     };
     return this;
   }
@@ -497,10 +501,10 @@ export class Walker {
 
   _updateInput(dt) {
     const k = this.keys; let fx = 0, fz = 0;
-    if (k.KeyW || k.ArrowUp || this.auto) fz -= 1;
-    if (k.KeyS || k.ArrowDown) fz += 1;
-    if (k.KeyA || k.ArrowLeft) fx -= 1;
-    if (k.KeyD || k.ArrowRight) fx += 1;
+    if (k.KeyW || this.auto) fz -= 1;
+    if (k.KeyS) fz += 1;
+    if (k.KeyA) fx -= 1;
+    if (k.KeyD) fx += 1;
     const mag = Math.hypot(fx, fz); if (mag > 0) { fx /= mag; fz /= mag; }
     const wantJog = mag > 0 && (!!(k.ShiftLeft || k.ShiftRight) || (this.auto && this.auto.pace === 'jog'));
     this._paceBlend += ((wantJog ? 1 : 0) - this._paceBlend) * response(5.5, dt);
@@ -536,21 +540,22 @@ export class Walker {
 
   _updateVertical(dt) {
     const groundY = this.terrain.height(this.pos.x, this.pos.z) + EYE; this.jumpTakeoff = 0; this.jumpLand = 0;
+    const kAir = response(12, dt), kGround = response(16, dt);
     if (this.jumpState === 'takeoff') {
-      this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, Math.min(1, dt * 12)); this.pos.y += (groundY - this.pos.y) * Math.min(1, dt * 14); this.jumpTime += dt;
+      this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, kAir); this.pos.y += (groundY - this.pos.y) * kGround; this.jumpTime += dt;
       const u = clamp(this.jumpTime / TAKEOFF_TIME, 0, 1); this.jumpCrouch = u < 0.5 ? smoothstep(0, 0.5, u) : 1 - smoothstep(0.5, 1, u); this.jumpTakeoff = smoothstep(0.45, 1, u);
       if (u >= 1) { this.jumpState = 'airborne'; this.jumpTime = 0; this.grounded = false; this.verticalVelocity = JUMP_SPEED; this.jumpCrouch = 0; }
     } else if (this.jumpState === 'airborne') {
-      this.grounded = false; this.jumpAir = lerp(this.jumpAir, 1, Math.min(1, dt * 9)); this.verticalVelocity -= GRAVITY * dt; this.pos.y += this.verticalVelocity * dt;
+      this.grounded = false; this.jumpAir = lerp(this.jumpAir, 1, response(9, dt)); this.verticalVelocity -= GRAVITY * dt; this.pos.y += this.verticalVelocity * dt;
       if (this.verticalVelocity < 0 && this.pos.y <= groundY) {
         const impact = -this.verticalVelocity; this.pos.y = groundY; this.verticalVelocity = 0; this.grounded = true; this.jumpState = 'land'; this.jumpTime = 0;
         if (this.onLand) this.onLand(this.pos, impact, this.speed);
       }
     } else if (this.jumpState === 'land') {
-      this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, Math.min(1, dt * 12)); this.pos.y += (groundY - this.pos.y) * Math.min(1, dt * 14); this.jumpTime += dt;
+      this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, kAir); this.pos.y += (groundY - this.pos.y) * kGround; this.jumpTime += dt;
       const u = clamp(this.jumpTime / LAND_TIME, 0, 1); this.jumpLand = u < 0.3 ? smoothstep(0, 0.3, u) : 1 - smoothstep(0.3, 1, u); this.jumpCrouch = this.jumpLand * 0.65;
       if (u >= 1) { this.jumpState = 'grounded'; this.jumpTime = 0; this.jumpCrouch = 0; this.jumpLand = 0; }
-    } else { this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, Math.min(1, dt * 12)); this.jumpCrouch = 0; this.pos.y += (groundY - this.pos.y) * Math.min(1, dt * 14); }
+    } else { this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, kAir); this.jumpCrouch = 0; this.pos.y += (groundY - this.pos.y) * kGround; }
     this.jumpHeight = Math.max(0, this.pos.y - groundY);
   }
 
@@ -567,14 +572,23 @@ export class Walker {
   }
 
   _settleCamera(dt) {
+    const kLook = response(LOOK_SMOOTH, dt), kPos = response(CAM_POS_SMOOTH, dt);
+    this._camYaw += (this.yaw - this._camYaw) * kLook;
+    this._camPitch += (this.pitch - this._camPitch) * kLook;
+
     const moving = smoothstep(0.15, 1.5, this.speed), amp = lerp(0.016, 0.028, this.runBlend) * moving * (this.grounded ? 1 - this.jumpCrouch * 0.75 : 0);
     const b = this.bobPhase * TAU, bobY = -Math.cos(b * 2) * amp, bobX = Math.cos(b) * amp * 0.35, roll = Math.sin(b) * lerp(0.004, 0.007, this.runBlend) * moving;
     this.gaitBounce = bobY;
-    const breathe = Math.sin(this._time * 1.35) * 0.0025 * (1 - moving * 0.7), cam = this.camera, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
-    cam.position.set(this.pos.x + bobX * cos, this.pos.y + bobY + breathe - this.jumpCrouch * 0.09, this.pos.z - bobX * sin);
-    cam.rotation.set(this.pitch, this.yaw, roll, 'YXZ');
-    const nextFov = lerp(cam.fov, this._baseFov + this.runBlend * 3.0, Math.min(1, dt * 4.5));
-    if (Math.abs(nextFov - cam.fov) > 1e-4) { cam.fov = nextFov; cam.updateProjectionMatrix(); }
+    const breathe = Math.sin(this._time * 1.35) * 0.0025 * (1 - moving * 0.7), cam = this.camera, cos = Math.cos(this._camYaw), sin = Math.sin(this._camYaw);
+    const tx = this.pos.x + bobX * cos, ty = this.pos.y + bobY + breathe - this.jumpCrouch * 0.09, tz = this.pos.z - bobX * sin;
+    this._camPos.x += (tx - this._camPos.x) * kPos;
+    this._camPos.y += (ty - this._camPos.y) * kPos;
+    this._camPos.z += (tz - this._camPos.z) * kPos;
+
+    cam.position.copy(this._camPos);
+    cam.rotation.set(this._camPitch, this._camYaw, roll, 'YXZ');
+    const nextFov = lerp(cam.fov, this._baseFov + this.runBlend * 3.0, response(5.0, dt));
+    if (Math.abs(nextFov - cam.fov) > 1e-3) { cam.fov = nextFov; cam.updateProjectionMatrix(); }
   }
 
   get trailT() { this.terrain.sampleField(this.pos.x, this.pos.z, this._q); return this._q.t; }
