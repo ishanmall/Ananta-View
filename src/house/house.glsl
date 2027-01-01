@@ -143,55 +143,108 @@ void main() {
   if (matId == 7 && uEmissive.b > 0.2) {
     vec2 tuv = clamp(vec2((vL.z + 0.95) / 1.9, (vL.y + 0.525) / 1.05), 0.0, 1.0);
     float asp = 1.9 / 1.05;
-    float horizon = 0.38;
-    vec2 sunPos = vec2(0.5 + sin(uTime * 0.18) * 0.04, 0.56 + cos(uTime * 0.15) * 0.02);
+    float horizon = 0.42;
+
+    // Continuous Day -> Sunset -> Night -> Dawn cycle
+    float cyc = uTime * 0.14;
+    float sunH = sin(cyc);
+    float dayF = smoothstep(-0.18, 0.28, sunH);
+    float sunsetF = exp(-pow(sunH * 3.8, 2.0));
+    float nightF = 1.0 - dayF;
+
+    vec2 sunPos = vec2(0.5 + cos(cyc) * 0.36, horizon + sunH * 0.42);
+    vec2 moonPos = vec2(0.5 - cos(cyc) * 0.36, horizon - sunH * 0.42);
+
+    float skyT = clamp((tuv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
+    vec3 daySky = mix(vec3(0.55, 0.80, 1.05), vec3(0.14, 0.42, 0.88), pow(skyT, 0.7));
+    vec3 setSky = mix(vec3(1.25, 0.42, 0.12), vec3(0.16, 0.16, 0.44), pow(skyT, 0.65));
+    vec3 niteSky = mix(vec3(0.03, 0.06, 0.15), vec3(0.01, 0.02, 0.06), pow(skyT, 0.8));
+    vec3 skyCol = mix(niteSky, daySky, dayF);
+    skyCol = mix(skyCol, setSky, sunsetF * 0.88);
+
+    // Sun disc, corona & rays
     vec2 dSun = (tuv - sunPos) * vec2(asp, 1.0);
     float rSun = length(dSun);
+    float sunVis = smoothstep(-0.08, 0.08, sunPos.y - horizon);
+    skyCol += (vec3(2.4, 1.85, 1.0) * smoothstep(0.085, 0.068, rSun)
+             + vec3(1.4, 0.72, 0.25) * exp(-rSun * 6.5) * 0.95) * sunVis;
 
-    // Rich sunset sky gradient
-    float skyT = clamp((tuv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
-    vec3 skyCol = mix(vec3(1.15, 0.42, 0.14), vec3(0.08, 0.14, 0.38), pow(skyT, 0.65));
-    skyCol += vec3(1.2, 0.55, 0.18) * exp(-rSun * 2.6) * 0.75;
+    // Moon disc, glow & twinkling stars at night
+    vec2 dMoon = (tuv - moonPos) * vec2(asp, 1.0);
+    float rMoon = length(dMoon);
+    float moonVis = smoothstep(-0.08, 0.08, moonPos.y - horizon);
+    float craters = 0.82 + 0.18 * fbm(dMoon * 42.0);
+    skyCol += (vec3(1.35, 1.48, 1.75) * craters * smoothstep(0.068, 0.056, rMoon)
+             + vec3(0.35, 0.52, 0.85) * exp(-rMoon * 8.0) * 0.55) * moonVis;
 
-    // Animated sunbeams
-    float ang = atan(dSun.y, dSun.x);
-    float rays = pow(0.5 + 0.5 * sin(ang * 12.0 + uTime * 0.45), 3.0) * exp(-rSun * 2.2) * 0.28;
-    skyCol += vec3(1.3, 0.78, 0.35) * rays;
+    if (nightF > 0.05 && tuv.y > horizon + 0.02) {
+      vec2 sg = floor(tuv * vec2(110.0, 62.0));
+      float st = step(0.986, h21(sg));
+      float tw = 0.55 + 0.45 * sin(uTime * 3.5 + h21(sg + 7.1) * 40.0);
+      skyCol += vec3(0.9, 0.95, 1.2) * st * tw * nightF * smoothstep(horizon, horizon + 0.25, tuv.y);
+    }
 
-    // Glowing sun disc + soft corona
-    float disc = smoothstep(0.145, 0.125, rSun);
-    float corona = exp(-rSun * 7.5) * 1.1;
-    skyCol += vec3(2.2, 1.65, 0.85) * disc + vec3(1.4, 0.65, 0.22) * corona;
+    // Drifting clouds
+    vec2 cUv = vec2(tuv.x * 3.5 + uTime * 0.05, tuv.y * 6.0);
+    float cl = smoothstep(0.48, 0.78, fbm(cUv)) * smoothstep(horizon + 0.04, horizon + 0.22, tuv.y);
+    vec3 clCol = mix(vec3(0.08, 0.11, 0.20), vec3(1.1, 1.08, 1.05), dayF);
+    clCol = mix(clCol, vec3(1.35, 0.68, 0.30), sunsetF * 0.85);
+    skyCol = mix(skyCol, clCol, cl * 0.62);
 
-    // Drifting sunlit clouds
-    vec2 cUv = vec2(tuv.x * 3.8 + uTime * 0.045, tuv.y * 6.5);
-    float cl = smoothstep(0.46, 0.78, fbm(cUv)) * smoothstep(horizon + 0.04, horizon + 0.22, tuv.y);
-    vec3 clCol = mix(vec3(0.28, 0.18, 0.28), vec3(1.35, 0.72, 0.34), exp(-rSun * 2.1));
-    skyCol = mix(skyCol, clCol, cl * 0.65);
-
-    // Distant mountain ridge along horizon
-    float mtn = horizon + 0.08 * fbm(vec2(tuv.x * 4.5 + 1.2, 0.5)) + 0.03 * sin(tuv.x * 11.0);
+    // Distant mountain valley
+    float valley = 0.04 + 0.11 * abs(tuv.x - 0.5);
+    float mtn = horizon + valley + 0.07 * fbm(vec2(tuv.x * 5.0 + 1.4, 0.6));
     float isMtn = step(tuv.y, mtn) * step(horizon, tuv.y);
-    skyCol = mix(skyCol, vec3(0.06, 0.05, 0.11), isMtn);
+    vec3 mtnCol = mix(vec3(0.02, 0.04, 0.09), vec3(0.14, 0.24, 0.18), dayF);
+    skyCol = mix(skyCol, mtnCol, isMtn);
 
-    // Animated shimmering ocean + sun reflection path below horizon
-    float waterDepth = clamp((horizon - tuv.y) / horizon, 0.0, 1.0);
-    float rip = sin(tuv.x * 36.0 + uTime * 2.6 + fbm(tuv * 16.0) * 5.0) * 0.015;
-    float glintW = mix(0.04, 0.22, waterDepth);
-    float glint = exp(-abs(tuv.x - sunPos.x + rip) / glintW) * (0.65 + 0.35 * sin(tuv.y * 95.0 - uTime * 5.0));
-    vec3 seaCol = mix(vec3(0.32, 0.16, 0.18), vec3(0.03, 0.07, 0.16), pow(waterDepth, 0.7));
-    seaCol += vec3(1.85, 0.92, 0.32) * glint * (1.1 - waterDepth * 0.45);
+    // Flowing winding river below horizon
+    float depth = clamp((horizon - tuv.y) / horizon, 0.0, 1.0);
+    float persp = mix(0.05, 0.42, pow(depth, 1.25));
+    float riverCenter = 0.5 + sin(depth * 7.5 + 0.6) * 0.11 * (1.0 - depth * 0.35);
+    float distRiver = abs(tuv.x - riverCenter);
+    float inRiver = smoothstep(persp + 0.025, persp - 0.015, distRiver);
 
-    vec3 tvCol = tuv.y >= horizon ? skyCol : seaCol;
-    float vig = 1.0 - 0.28 * dot(tuv - 0.5, tuv - 0.5);
+    // Downstream flowing water UVs
+    float flowY = 1.6 / (depth + 0.12) - uTime * 2.4;
+    float flowX = (tuv.x - riverCenter) / max(persp, 0.04);
+    float rip1 = fbm(vec2(flowX * 4.5, flowY * 1.4));
+    float rip2 = sin(flowY * 6.0 + rip1 * 6.0) * 0.5 + 0.5;
+    float foam = smoothstep(0.68, 0.92, rip1 * 0.65 + rip2 * 0.35) * (0.35 + 0.65 * (1.0 - abs(flowX)));
+
+    vec3 bankCol = mix(vec3(0.03, 0.06, 0.05), vec3(0.16, 0.34, 0.15), dayF);
+    bankCol = mix(bankCol, vec3(0.24, 0.18, 0.12), sunsetF * 0.55);
+    bankCol *= 0.8 + 0.4 * fbm(vec2(tuv.x * 18.0, depth * 12.0));
+
+    vec3 riverCol = mix(vec3(0.02, 0.07, 0.16), vec3(0.08, 0.38, 0.56), dayF);
+    riverCol = mix(riverCol, vec3(0.45, 0.22, 0.18), sunsetF * 0.65);
+    riverCol += mix(vec3(0.18, 0.28, 0.45), vec3(0.75, 0.88, 0.95), dayF) * foam * 0.45;
+
+    // Sun & Moon shimmer along the moving river
+    float bodyX = sunVis > 0.1 ? sunPos.x : moonPos.x;
+    vec3 glintCol = sunVis > 0.1 ? mix(vec3(1.9, 1.3, 0.6), vec3(2.0, 0.85, 0.3), sunsetF) : vec3(0.75, 0.92, 1.35);
+    float glint = exp(-abs(tuv.x - bodyX + (rip1 - 0.5) * 0.08) / (0.04 + depth * 0.16)) * (0.55 + 0.45 * rip2);
+    riverCol += glintCol * glint * max(sunVis, moonVis) * 0.85;
+
+    vec3 groundCol = mix(bankCol, riverCol, inRiver);
+    vec3 tvCol = tuv.y >= horizon ? skyCol : groundCol;
+    float vig = 1.0 - 0.25 * dot(tuv - 0.5, tuv - 0.5);
     emissive = tvCol * vig * 1.15;
     alb = vec3(0.02);
   } else if (matId == 8 && uEmissive.r > 0.5) {
-    vec2 fuv = vec2((vL.z + 0.36) / 0.72, (vL.y + 0.17) / 0.34);
-    float tongue = sin(fuv.x * 18.0 + uTime * 6.0) * 0.16 + 0.68 - fuv.y;
-    float core = smoothstep(0.0, 0.55, tongue);
-    emissive = mix(vec3(1.8, 0.25, 0.02), vec3(3.2, 1.9, 0.35), core * (1.0 - fuv.y * 0.5));
-    alb = vec3(0.02);
+    // Volumetric-style 3D turbulent fire shader
+    float h = clamp((vL.y + 0.16) / 0.36, 0.0, 1.0);
+    float n1 = fbm(vec2(vL.z * 7.5 + vL.x * 6.0, vL.y * 8.0 - uTime * 7.5));
+    float n2 = fbm(vec2(vL.z * 14.0 - uTime * 2.2, vL.y * 15.0 - uTime * 11.0));
+    float turb = n1 * 0.65 + n2 * 0.35;
+    float flameMask = (1.0 - h * 0.88) + (turb - 0.45) * 0.72;
+    if (h > 0.18 && flameMask < 0.26) discard;
+    float heat = clamp(flameMask * 1.25, 0.0, 1.0);
+    vec3 fireCol = mix(vec3(1.6, 0.14, 0.01), vec3(2.8, 0.72, 0.06), smoothstep(0.15, 0.55, heat));
+    fireCol = mix(fireCol, vec3(3.8, 2.6, 0.85), smoothstep(0.55, 0.95, heat));
+    float flicker = 0.86 + 0.14 * sin(uTime * 17.0 + vL.z * 9.0);
+    emissive = fireCol * flicker;
+    alb = vec3(0.01);
   }
 
   bool sunUp = uSun.y > -0.03;

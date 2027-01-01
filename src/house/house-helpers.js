@@ -189,7 +189,21 @@ export function buildHouseMeshes() {
   });
 
   // Rear Wooden Patio Deck, Awning Housing & BBQ Grill
-  opaque.addBox(8.5, 0.22, 4.2, -1.75, -0.05, -7.1, PAL.oak, 1.38);
+  // 3D Fireplace: charred logs, glowing ember bed & layered 3D flame cones
+  opaque.addBox(0.14, 0.12, 0.62, 5.36, 0.56, -0.30, PAL.walnut, 2.85, 0.08, 0.12);
+  opaque.addBox(0.12, 0.11, 0.58, 5.44, 0.58, -0.32, PAL.walnut, 2.85, -0.14, -0.18);
+  opaque.addBox(0.11, 0.10, 0.50, 5.32, 0.62, -0.26, PAL.metal, 4.92, 0.22, -0.10);
+  opaque.addBox(0.24, 0.05, 0.64, 0.0, -0.14, 0.0, PAL.flame, 8.15);
+  opaque.addCone(0.11, 0.34,  0.00,  0.02,  0.00, PAL.flame, 8.20, 14);
+  opaque.addCone(0.09, 0.28,  0.03, -0.01, -0.18, PAL.flame, 8.20, 12);
+  opaque.addCone(0.09, 0.30, -0.02,  0.00,  0.17, PAL.flame, 8.20, 12);
+  opaque.addCone(0.07, 0.22, -0.04, -0.04, -0.08, PAL.flame, 8.20, 10);
+  opaque.addCone(0.07, 0.24,  0.04, -0.03,  0.09, PAL.flame, 8.20, 10);
+  opaque.addCone(0.06, 0.18,  0.01, -0.05, -0.27, PAL.flame, 8.20, 10);
+  opaque.addCone(0.06, 0.19, -0.01, -0.05,  0.26, PAL.flame, 8.20, 10);
+  opaque.addSphere(0.08, 0.00, -0.09,  0.00, PAL.flame, 8.18, 8);
+  opaque.addSphere(0.07, 0.02, -0.10, -0.15, PAL.flame, 8.18, 8);
+  opaque.addSphere(0.07, -0.02, -0.10, 0.15, PAL.flame, 8.18, 8);
   opaque.addBox(4.4, 0.16, 0.18, -2.6, 3.05, -5.15, PAL.metal, 6.28);
   opaque.addBox(1.1, 0.88, 0.65, -5.1, 0.44, -6.8, PAL.metal, 6.28);
   opaque.addBox(0.96, 0.05, 0.52, -5.1, 0.90, -6.8, PAL.metal, 6.28);
