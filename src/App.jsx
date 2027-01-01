@@ -217,6 +217,7 @@ export default function App() {
     const mapWrap = refs.mapWrap.current, mapCanvas = refs.mapCanvas.current;
     if (!canvas || !rootEl || !uiEl) return;
 
+    const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, desynchronized: isTouch, powerPreference: "high-performance" });
     if (!gl) { rootEl.innerHTML = "<p style='padding:20px'>WebGL2 required.</p>"; return; }
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
@@ -224,7 +225,6 @@ export default function App() {
     }
     gl.getExtension("OES_texture_float_linear");
 
-    const isTouch = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
     const isMobile = false;
     const LAND_N = 1024, META_N = 1024, LAND_SIZE = 1280, BLV = 4, SPOT_X = 68, SPOT_Z = 88;
     let alive = true, rafId = 0, ctxLost = false;
