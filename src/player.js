@@ -148,7 +148,7 @@ export class Walker {
   constructor(camera, terrain, trail, collision = null) {
     this.camera = camera; this.terrain = terrain; this.trail = trail; this.collision = collision;
     this.house = null; this.hoveredHouseHit = null; this.onHouseHover = null; this.onHouseToast = null;
-    this._seatedEye = null; this._lookDir = new THREE.Vector3();
+    this._seatedEye = null; this._lookDir = new THREE.Vector3(); this._hoverTick = 0; this._lastCamX = NaN; this._lastCamZ = NaN; this._cachedMinCamY = -Infinity;
     this.radius = PLAYER_RADIUS; this.height = EYE_STANDING + PLAYER_HEADROOM;
     this.eyeHeight = EYE_STANDING; this.crouchBlend = 0; this._crouchToggled = false;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
@@ -258,6 +258,7 @@ export class Walker {
 
   _updateHouseHover() {
     if (!this.house) { this.hoveredHouseHit = null; return; }
+    if ((++this._hoverTick & 3) !== 0) return;
     let hit = this.house.getNearestInteractable
       ? this.house.getNearestInteractable(this.pos.x, this.pos.y - 0.5, this.pos.z, 2.6)
       : null;
@@ -415,9 +416,13 @@ export class Walker {
     const feetY = this.pos.y - this.eyeHeight;
     const inHouse = this.house && this.house.getFloorY(this._camPos.x, this._camPos.z, feetY) !== null;
     if (!inHouse) {
-      const rC = 0.45, cx = this._camPos.x, cz = this._camPos.z, tH = this.terrain;
-      const minCamY = Math.max(tH.height(cx, cz), tH.height(cx + rC, cz), tH.height(cx - rC, cz), tH.height(cx, cz + rC), tH.height(cx, cz - rC)) + 0.45;
-      if (this._camPos.y < minCamY) this._camPos.y = minCamY;
+      const cx = this._camPos.x, cz = this._camPos.z;
+      if (Math.abs(cx - this._lastCamX) > 0.02 || Math.abs(cz - this._lastCamZ) > 0.02) {
+        const rC = 0.45, tH = this.terrain;
+        this._cachedMinCamY = Math.max(tH.height(cx, cz), tH.height(cx + rC, cz), tH.height(cx - rC, cz), tH.height(cx, cz + rC), tH.height(cx, cz - rC)) + 0.45;
+        this._lastCamX = cx; this._lastCamZ = cz;
+      }
+      if (this._camPos.y < this._cachedMinCamY) this._camPos.y = this._cachedMinCamY;
     }
 
     cam.position.copy(this._camPos);

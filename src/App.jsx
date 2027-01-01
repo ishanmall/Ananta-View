@@ -217,7 +217,7 @@ export default function App() {
     const mapWrap = refs.mapWrap.current, mapCanvas = refs.mapCanvas.current;
     if (!canvas || !rootEl || !uiEl) return;
 
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, desynchronized: isTouch, powerPreference: "high-performance" });
     if (!gl) { rootEl.innerHTML = "<p style='padding:20px'>WebGL2 required.</p>"; return; }
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
       rootEl.innerHTML = "<p style='padding:20px'>Half-float WebGL2 required.</p>"; return;
@@ -771,7 +771,7 @@ export default function App() {
         const matVP = new Float32Array(16), tmpVP = new THREE.Matrix4(), tmpInvVP = new THREE.Matrix4();
         const cam = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], pos: [0, 5, 0], tanHalf: Math.tan(Math.PI / 6), aspect: 1 };
         const syncCamera = () => {
-          threeCam.updateMatrixWorld(true); threeCam.matrixWorldInverse.copy(threeCam.matrixWorld).invert(); const e = threeCam.matrixWorld.elements;
+          threeCam.updateMatrixWorld(false); threeCam.matrixWorldInverse.copy(threeCam.matrixWorld).invert(); const e = threeCam.matrixWorld.elements;
           cam.right[0] = e[0]; cam.right[1] = e[1]; cam.right[2] = e[2]; cam.up[0] = e[4]; cam.up[1] = e[5]; cam.up[2] = e[6]; cam.fwd[0] = -e[8]; cam.fwd[1] = -e[9]; cam.fwd[2] = -e[10]; cam.pos[0] = e[12]; cam.pos[1] = e[13]; cam.pos[2] = e[14];
           cam.tanHalf = Math.tan((threeCam.fov * Math.PI) / 360); cam.aspect = threeCam.aspect;
           tmpVP.multiplyMatrices(threeCam.projectionMatrix, threeCam.matrixWorldInverse); matVP.set(tmpVP.elements);
@@ -796,7 +796,7 @@ export default function App() {
           freeFBO(sceneFBO); freeMS(); bloomD.forEach(freeFBO); bloomU.forEach(freeFBO);
           sceneFBO = makeFBO(viewW, viewH, true);
           const sup = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-          const msN = Math.min((sup && sup[0]) || 0, 4);
+          const msN = isTouch ? 0 : Math.min((sup && sup[0]) || 0, 4);
           if (msN > 1) {
             msFbo = gl.createFramebuffer(); msColor = gl.createRenderbuffer(); msDepth = gl.createRenderbuffer();
             gl.bindRenderbuffer(gl.RENDERBUFFER, msColor); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msN, gl.RGBA16F, viewW, viewH);
@@ -868,24 +868,26 @@ export default function App() {
           };
         }
 
-        const joy = { id: null, x: 0, y: 0 }, lookKeys = { up: false, down: false, left: false, right: false };
+        const joy = { id: null, x: 0, y: 0, rect: null }, lookKeys = { up: false, down: false, left: false, right: false };
         let lookPtr = null;
+        const lookDelta = { x: 0, y: 0 };
+        const orbitDelta = { x: 0, y: 0 };
         const onLookKeyDown = e => { if (e.code === "ArrowUp") lookKeys.up = true; else if (e.code === "ArrowDown") lookKeys.down = true; else if (e.code === "ArrowLeft") lookKeys.left = true; else if (e.code === "ArrowRight") lookKeys.right = true; };
         const onLookKeyUp = e => { if (e.code === "ArrowUp") lookKeys.up = false; else if (e.code === "ArrowDown") lookKeys.down = false; else if (e.code === "ArrowLeft") lookKeys.left = false; else if (e.code === "ArrowRight") lookKeys.right = false; };
         window.addEventListener("keydown", onLookKeyDown); window.addEventListener("keyup", onLookKeyUp);
 
         const setJoy = (cx, cy) => {
           if (!joyEl || !joyKnob) return;
-          const r = joyEl.getBoundingClientRect(), maxR = r.width * 0.36;
+          const r = joy.rect || joyEl.getBoundingClientRect(), maxR = r.width * 0.36;
           let dx = cx - (r.left + r.width * 0.5), dy = cy - (r.top + r.height * 0.5);
           const d = Math.hypot(dx, dy); if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
           joy.x = dx / maxR; joy.y = -dy / maxR; joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
         };
-        const resetJoy = () => { joy.id = null; joy.x = 0; joy.y = 0; if (joyKnob) joyKnob.style.transform = "translate(0,0)"; walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false; };
-        const onJoyDown = e => { e.stopPropagation(); joy.id = e.pointerId; joyEl.setPointerCapture(e.pointerId); setJoy(e.clientX, e.clientY); };
+        const resetJoy = () => { joy.id = null; joy.x = 0; joy.y = 0; joy.rect = null; if (joyKnob) joyKnob.style.transform = "translate(0,0)"; walker.keys.KeyW = walker.keys.KeyS = walker.keys.KeyA = walker.keys.KeyD = false; };
+        const onJoyDown = e => { e.stopPropagation(); joy.id = e.pointerId; joy.rect = joyEl.getBoundingClientRect(); joyEl.setPointerCapture(e.pointerId); setJoy(e.clientX, e.clientY); };
         const onJoyMove = e => { if (e.pointerId === joy.id) { e.stopPropagation(); setJoy(e.clientX, e.clientY); } };
         const onJoyUp = e => { if (e.pointerId === joy.id) { e.stopPropagation(); resetJoy(); } };
-        if (joyEl) { joyEl.addEventListener("pointerdown", onJoyDown); joyEl.addEventListener("pointermove", onJoyMove); joyEl.addEventListener("pointerup", onJoyUp); joyEl.addEventListener("pointercancel", onJoyUp); }
+        if (joyEl) { joyEl.addEventListener("pointerdown", onJoyDown); joyEl.addEventListener("pointermove", onJoyMove, { passive: true }); joyEl.addEventListener("pointerup", onJoyUp); joyEl.addEventListener("pointercancel", onJoyUp); }
 
         const onCanvasDown = e => {
           if (st.aerial) {
@@ -900,13 +902,15 @@ export default function App() {
           if (st.aerial) {
             const prev = orbit.pointers.get(e.pointerId); if (!prev) return;
             const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev.x = e.clientX; prev.y = e.clientY; if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 8) prev.moved = true;
-            if (orbit.pointers.size === 1) { orbit.yaw -= dx * 0.0055; orbit.pitch = clamp(orbit.pitch + dy * 0.0048, 0.04, 1.52); }
+            if (orbit.pointers.size === 1) { orbitDelta.x += clamp(dx, -90, 90); orbitDelta.y += clamp(dy, -90, 90); }
             else if (orbit.pointers.size === 2) { const pts = [...orbit.pointers.values()], d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); if (orbit.pinchDist > 1) orbit.dist = clamp(orbit.dist * (orbit.pinchDist / Math.max(d, 1)), 28, 1150); orbit.pinchDist = d; }
             return;
           }
           if (!lookPtr || e.pointerId !== lookPtr.id) return;
-          walker.yaw -= (e.clientX - lookPtr.x) * 0.0048;
-          walker.pitch = clamp(walker.pitch - (e.clientY - lookPtr.y) * 0.0048, -1.48, 1.48);
+          const dx = clamp(e.clientX - lookPtr.x, -90, 90);
+          const dy = clamp(e.clientY - lookPtr.y, -90, 90);
+          lookDelta.x += dx;
+          lookDelta.y += dy;
           lookPtr.x = e.clientX; lookPtr.y = e.clientY;
         };
         const onCanvasUp = e => {
@@ -924,7 +928,7 @@ export default function App() {
           if (lookPtr && e.pointerId === lookPtr.id) lookPtr = null;
         };
         const onCanvasWheel = e => { if (!st.aerial) return; e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + Math.sign(e.deltaY) * 0.08), 28, 1150); };
-        canvas.addEventListener("pointerdown", onCanvasDown); canvas.addEventListener("pointermove", onCanvasMove);
+        canvas.addEventListener("pointerdown", onCanvasDown); canvas.addEventListener("pointermove", onCanvasMove, { passive: true });
         canvas.addEventListener("pointerup", onCanvasUp); canvas.addEventListener("pointercancel", onCanvasUp); canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
 
         const syncWind = w => { sky.setWind(w); sea.setParams({ wind: w }); sand.setParams({ wind: w }); grass.setParams({ wind: w }); trees.setParams({ wind: w }); };
@@ -997,6 +1001,11 @@ export default function App() {
           sky.update(dt, d => { if (!wasInsideHouse) sea.playThunder(d); });
           if (!sky.state.paused) {
             if (st.aerial) {
+              if (orbitDelta.x !== 0 || orbitDelta.y !== 0) {
+                orbit.yaw -= orbitDelta.x * 0.0062;
+                orbit.pitch = clamp(orbit.pitch + orbitDelta.y * 0.0054, 0.04, 1.52);
+                orbitDelta.x = 0; orbitDelta.y = 0;
+              }
               const panFwd = (walker.keys.KeyW ? 1 : 0) - (walker.keys.KeyS ? 1 : 0), panRight = (walker.keys.KeyD ? 1 : 0) - (walker.keys.KeyA ? 1 : 0);
               if (panFwd !== 0 || panRight !== 0) { const spd = orbit.dist * 0.42 * dt, sY = Math.sin(orbit.yaw), cY = Math.cos(orbit.yaw); orbit.tx = clamp(orbit.tx + (-sY * panFwd + cY * panRight) * spd, -560, 560); orbit.tz = clamp(orbit.tz + (-cY * panFwd - sY * panRight) * spd, -560, 560); }
               const baseTy = Math.max(sampleH(orbit.tx, orbit.tz) * 0.45 + 14, 20);
@@ -1008,6 +1017,12 @@ export default function App() {
               threeCam.position.set(cx, cy, cz);
               threeCam.lookAt(orbit.tx, orbit.ty, orbit.tz);
             } else {
+              if (lookDelta.x !== 0 || lookDelta.y !== 0) {
+                const sens = isTouch ? 0.0056 : 0.0048;
+                walker.yaw -= lookDelta.x * sens;
+                walker.pitch = clamp(walker.pitch - lookDelta.y * sens, -1.48, 1.48);
+                lookDelta.x = 0; lookDelta.y = 0;
+              }
               if (st.autoWalk) { walker.keys.KeyW = true; walker.keys.ShiftLeft = true; }
               walker.pitch = clamp(walker.pitch, -1.48, 1.48);
               walker.update(dt);
