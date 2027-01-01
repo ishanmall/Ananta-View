@@ -390,8 +390,11 @@ export class SkySystem {
   renderSky(cam: CameraBasis): void {
     const gl = this.gl, prog = this.readyProgram();
     if (!prog) { gl.clearBufferfv(gl.COLOR, 0, [0.35, 0.52, 0.75, 1]); return; }
-    const prevFB = gl.getParameter(gl.FRAMEBUFFER_BINDING), prevVP = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    this.updateAtmosphereLUTs(); gl.bindFramebuffer(gl.FRAMEBUFFER, prevFB); gl.viewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);
+    const _h = Number(this.state.haze.toFixed(2)), _sk = this.state.sun.map(v => v.toFixed(3)).join(",") + "|" + _h;
+    if (_h !== this.lastHazeKey || _sk !== this.lastSunKey) {
+      const prevFB = gl.getParameter(gl.FRAMEBUFFER_BINDING), prevVP = gl.getParameter(gl.VIEWPORT);
+      this.updateAtmosphereLUTs(); gl.bindFramebuffer(gl.FRAMEBUFFER, prevFB); gl.viewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);
+    }
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
     gl.bindVertexArray(this.fsqVAO); gl.useProgram(prog.p);
     const u = prog.u, s = this.state, mk = 0.34 * smoothstep(-0.04, 0.14, s.moon[1]) * (1 - smoothstep(-0.12, 0.04, s.sun[1])) * (1 - 0.78 * s.rain);
@@ -401,7 +404,7 @@ export class SkySystem {
     gl.uniform1f(u.uTime, s.time); gl.uniform1f(u.uRain, s.rain); gl.uniform1f(u.uFlash, s.flash); gl.uniform1f(u.uSunFlat, s.sunFlat);
     gl.uniform1f(u.uCloudBottom, 1.5); gl.uniform1f(u.uCloudTop, 4.4); gl.uniform1f(u.uCoverage, s.coverage); gl.uniform1f(u.uCloudDensity, 0.19);
     gl.uniform1f(u.uAmbient, s.preset === "midnight" ? 1.2 : 1.85); gl.uniform3fv(u.uWindOff, this.windOff); gl.uniform3f(u.uWindDir3, Math.cos(s.windAngle), 0, Math.sin(s.windAngle));
-    gl.uniform1i(u.uCloudSteps, this.isMobile ? 28 : 64); gl.uniform1i(u.uLightSteps, this.isMobile ? 3 : 5); gl.uniform1i(u.uAtmoSteps, this.isMobile ? 12 : 24);
+    gl.uniform1i(u.uCloudSteps, this.isMobile ? 16 : 24); gl.uniform1i(u.uLightSteps, this.isMobile ? 2 : 3); gl.uniform1i(u.uAtmoSteps, this.isMobile ? 8 : 12);
     gl.uniform1f(u.uShapeRes, this.shapeRes); gl.uniform1f(u.uDetailRes, this.detailRes);
     const bind = (i: number, tgt: number, t: WebGLTexture, loc: WebGLUniformLocation | null) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(tgt, t); gl.uniform1i(loc, i); };
     bind(0, gl.TEXTURE_2D, this.transTex, u.uTransLUT); bind(1, gl.TEXTURE_2D, this.msTex, u.uMSLUT); bind(2, gl.TEXTURE_2D, this.irrTex, u.uIrr);

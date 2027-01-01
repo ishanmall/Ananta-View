@@ -332,7 +332,7 @@ export default function App() {
       if (!alive) return;
 
       const rocks = new RockSystem(gl, sky, { isMobile, waterLevel: 0 });
-      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, bladeCount: isMobile ? 280000 : 550000, wind: 6.5 });
+      const grass = new GrassSystem(gl, sky, { isMobile, landSize: LAND_SIZE, bladeCount: isMobile ? 55000 : 110000, wind: 6.5 });
       const pBDown = makeProgram(gl, FSQ_VS, BDOWN_FS);
       const pBUp = makeProgram(gl, FSQ_VS, BUP_FS);
       const pComp = makeProgram(gl, FSQ_VS, COMP_FS);
@@ -435,7 +435,7 @@ export default function App() {
       if (!alive) return;
 
       const trees = new TreeSystem(gl, sky, {
-        isMobile: false,
+        isMobile,
         areaHalfSize: 400,
         seed: 7,
         getHeight: sampleH,
@@ -496,7 +496,7 @@ export default function App() {
             const pt = clamp((pathVal - 0.25) * 1.4, 0, 0.85);
             r = lerp(r, 198, pt); g = lerp(g, 174, pt); b = lerp(b, 132, pt);
           }
-          if (h > 1.5 && (Math.abs((h % 10) - 0.3) < 0.32)) {
+          if (h > 1.5 && Math.abs((h % 10) - 0.3) < 0.32) {
             r *= 0.84; g *= 0.84; b *= 0.84;
           }
           if (Math.abs(h) < 0.22) { r = 135; g = 205; b = 212; }
@@ -514,119 +514,120 @@ export default function App() {
         { x: beachPt[0], z: beachPt[1], color: "#7cd8ff", label: "B" },
         { x: peakX, z: peakZ, color: "#ffb74d", label: "▲" }
       ];
-      let mapZoomMode = 0; // 0 = close radar, 1 = wide island view
+      let mapZoomMode = 0, mapSz = 154, lastMapT = 0;
       const mapZooms = [2.65, 1.05];
+      const mapCtx = mapCanvas ? mapCanvas.getContext("2d") : null;
+      const syncMapSize = () => {
+        if (!mapCanvas) return;
+        const r = mapCanvas.getBoundingClientRect();
+        mapSz = Math.max(80, Math.round((r.width || 140) * Math.min(window.devicePixelRatio || 1, 1.5)));
+        if (mapCanvas.width !== mapSz || mapCanvas.height !== mapSz) {
+          mapCanvas.width = mapSz; mapCanvas.height = mapSz;
+        }
+      };
+      syncMapSize();
+
       const onMapClick = e => {
         e.stopPropagation();
         mapZoomMode = 1 - mapZoomMode;
+        lastMapT = 0;
         if (refs.mapTag.current) refs.mapTag.current.textContent = mapZoomMode === 0 ? "Radar" : "Island";
       };
       if (mapWrap) mapWrap.addEventListener("click", onMapClick);
 
-      const drawMinimap = (wx, wz, heading) => {
-        if (!mapCanvas) return;
-        const rect = mapCanvas.getBoundingClientRect();
-        const sz = Math.max(80, Math.round(rect.width * Math.min(window.devicePixelRatio || 1, 2)));
-        if (mapCanvas.width !== sz || mapCanvas.height !== sz) {
-          mapCanvas.width = sz; mapCanvas.height = sz;
-        }
-        const ctx = mapCanvas.getContext("2d");
-        const r = sz * 0.5;
+      const drawMinimap = (wx, wz, heading, now) => {
+        if (!mapCtx || now - lastMapT < 50) return;
+        lastMapT = now;
+        const sz = mapSz, r = sz * 0.5;
         const zoom = mapZooms[mapZoomMode] * (sz / MAP_RES);
         const mx = (wx / LAND_SIZE + 0.5) * MAP_RES;
         const mz = (wz / LAND_SIZE + 0.5) * MAP_RES;
 
-        ctx.save();
-        ctx.clearRect(0, 0, sz, sz);
-        ctx.beginPath();
-        ctx.arc(r, r, r - 1, 0, Math.PI * 2);
-        ctx.clip();
+        mapCtx.save();
+        mapCtx.clearRect(0, 0, sz, sz);
+        mapCtx.beginPath();
+        mapCtx.arc(r, r, r - 1, 0, Math.PI * 2);
+        mapCtx.clip();
 
-        ctx.fillStyle = "#081a2e";
-        ctx.fillRect(0, 0, sz, sz);
+        mapCtx.fillStyle = "#081a2e";
+        mapCtx.fillRect(0, 0, sz, sz);
 
-        // Rotate world map around player so player's facing direction is always UP
-        ctx.save();
-        ctx.translate(r, r);
-        ctx.rotate(-heading);
-        ctx.scale(zoom, zoom);
-        ctx.translate(-mx, -mz);
-        ctx.drawImage(mapBase, 0, 0);
+        mapCtx.save();
+        mapCtx.translate(r, r);
+        mapCtx.rotate(-heading);
+        mapCtx.scale(zoom, zoom);
+        mapCtx.translate(-mx, -mz);
+        mapCtx.drawImage(mapBase, 0, 0);
 
-        // POI Blips
         for (const p of mapPois) {
           const pxm = (p.x / LAND_SIZE + 0.5) * MAP_RES;
           const pzm = (p.z / LAND_SIZE + 0.5) * MAP_RES;
-          ctx.save();
-          ctx.translate(pxm, pzm);
-          ctx.rotate(heading);
-          ctx.scale(1 / zoom, 1 / zoom);
-          ctx.beginPath();
-          ctx.arc(0, 0, sz * 0.048, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(6,16,25,0.85)";
-          ctx.fill();
-          ctx.lineWidth = 1.6;
-          ctx.strokeStyle = p.color;
-          ctx.stroke();
-          ctx.fillStyle = p.color;
-          ctx.font = `bold ${Math.round(sz * 0.062)}px system-ui,sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(p.label, 0, 0.5);
-          ctx.restore();
+          mapCtx.save();
+          mapCtx.translate(pxm, pzm);
+          mapCtx.rotate(heading);
+          mapCtx.scale(1 / zoom, 1 / zoom);
+          mapCtx.beginPath();
+          mapCtx.arc(0, 0, sz * 0.048, 0, Math.PI * 2);
+          mapCtx.fillStyle = "rgba(6,16,25,0.85)";
+          mapCtx.fill();
+          mapCtx.lineWidth = 1.6;
+          mapCtx.strokeStyle = p.color;
+          mapCtx.stroke();
+          mapCtx.fillStyle = p.color;
+          mapCtx.font = `bold ${Math.round(sz * 0.062)}px system-ui,sans-serif`;
+          mapCtx.textAlign = "center";
+          mapCtx.textBaseline = "middle";
+          mapCtx.fillText(p.label, 0, 0.5);
+          mapCtx.restore();
         }
-        ctx.restore();
+        mapCtx.restore();
 
-        // GTA FOV Vision Cone pointing UP
-        const coneGrad = ctx.createRadialGradient(r, r, 2, r, r, r * 0.62);
+        const coneGrad = mapCtx.createRadialGradient(r, r, 2, r, r, r * 0.62);
         coneGrad.addColorStop(0, "rgba(255,255,255,0.34)");
         coneGrad.addColorStop(1, "rgba(255,255,255,0.0)");
-        ctx.beginPath();
-        ctx.moveTo(r, r);
-        ctx.arc(r, r, r * 0.62, -Math.PI * 0.5 - 0.52, -Math.PI * 0.5 + 0.52);
-        ctx.closePath();
-        ctx.fillStyle = coneGrad;
-        ctx.fill();
+        mapCtx.beginPath();
+        mapCtx.moveTo(r, r);
+        mapCtx.arc(r, r, r * 0.62, -Math.PI * 0.5 - 0.52, -Math.PI * 0.5 + 0.52);
+        mapCtx.closePath();
+        mapCtx.fillStyle = coneGrad;
+        mapCtx.fill();
 
-        // Subtle radar range ring
-        ctx.beginPath();
-        ctx.arc(r, r, r * 0.55, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(255,255,255,0.12)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        mapCtx.beginPath();
+        mapCtx.arc(r, r, r * 0.55, 0, Math.PI * 2);
+        mapCtx.strokeStyle = "rgba(255,255,255,0.12)";
+        mapCtx.lineWidth = 1;
+        mapCtx.stroke();
 
-        // Player Chevron Blip (center, always pointing UP)
         const s = sz * 0.055;
-        ctx.beginPath();
-        ctx.moveTo(r, r - s * 1.45);
-        ctx.lineTo(r + s * 1.05, r + s * 1.05);
-        ctx.lineTo(r, r + s * 0.45);
-        ctx.lineTo(r - s * 1.05, r + s * 1.05);
-        ctx.closePath();
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = "#061019";
-        ctx.stroke();
+        mapCtx.beginPath();
+        mapCtx.moveTo(r, r - s * 1.45);
+        mapCtx.lineTo(r + s * 1.05, r + s * 1.05);
+        mapCtx.lineTo(r, r + s * 0.45);
+        mapCtx.lineTo(r - s * 1.05, r + s * 1.05);
+        mapCtx.closePath();
+        mapCtx.fillStyle = "#ffffff";
+        mapCtx.fill();
+        mapCtx.lineWidth = 1.6;
+        mapCtx.strokeStyle = "#061019";
+        mapCtx.stroke();
 
-        // Orbiting North ("N") Badge on bezel
         const nr = r - sz * 0.095;
         const nx = r - Math.sin(heading) * nr;
         const ny = r - Math.cos(heading) * nr;
-        ctx.beginPath();
-        ctx.arc(nx, ny, sz * 0.072, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(8,18,28,0.92)";
-        ctx.fill();
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = "#ff6b6b";
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = `700 ${Math.round(sz * 0.082)}px system-ui,sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("N", nx, ny + 0.5);
+        mapCtx.beginPath();
+        mapCtx.arc(nx, ny, sz * 0.072, 0, Math.PI * 2);
+        mapCtx.fillStyle = "rgba(8,18,28,0.92)";
+        mapCtx.fill();
+        mapCtx.lineWidth = 1.4;
+        mapCtx.strokeStyle = "#ff6b6b";
+        mapCtx.stroke();
+        mapCtx.fillStyle = "#ffffff";
+        mapCtx.font = `700 ${Math.round(sz * 0.082)}px system-ui,sans-serif`;
+        mapCtx.textAlign = "center";
+        mapCtx.textBaseline = "middle";
+        mapCtx.fillText("N", nx, ny + 0.5);
 
-        ctx.restore();
+        mapCtx.restore();
       };
 
       // ---- Player (Walker) & Audio (Ambience) Adapters ----
@@ -696,17 +697,9 @@ export default function App() {
       };
 
       const startAudioAndFullscreen = () => {
-        if (!audioStarted) {
-          audioStarted = true;
-          sea.setAudioEnabled(true);
-          sand.setAudioEnabled(true);
-          ambience.unlock().catch(() => {});
-          ambience.setPaused(false);
-        }
-        if (!fsRequested) {
-          fsRequested = true;
-          enterFullscreenAndLock();
-        }
+        if (!audioStarted) { audioStarted = true; sea.setAudioEnabled(true); sand.setAudioEnabled(true); ambience.unlock().catch(() => {}); ambience.setPaused(false); }
+        if (!fsRequested) { fsRequested = true; enterFullscreenAndLock(); }
+        gestureEvs.forEach(ev => window.removeEventListener(ev, startAudioAndFullscreen));
       };
       const gestureEvs = ["pointerdown", "touchstart", "keydown"];
       gestureEvs.forEach(ev => window.addEventListener(ev, startAudioAndFullscreen, { passive: true }));
@@ -739,7 +732,8 @@ export default function App() {
         const w = Math.max(1, Math.round(rect.width || (window.visualViewport ? window.visualViewport.width : window.innerWidth)));
         const h = Math.max(1, Math.round(rect.height || (window.visualViewport ? window.visualViewport.height : window.innerHeight)));
         updateRotateOverlay(w, h);
-        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        syncMapSize();
+        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 0.8 : 1.0);
         const nw = Math.max(1, Math.floor(w * dpr));
         const nh = Math.max(1, Math.floor(h * dpr));
         if (!force && sceneFBO && nw === viewW && nh === viewH) return;
@@ -791,7 +785,7 @@ export default function App() {
 
       let hideTimer = null;
       const schedHide = () => { clearTimeout(hideTimer); if (st.autoHide) hideTimer = setTimeout(() => { if (st.autoHide) uiEl.classList.add("ui-hidden"); }, 3000); };
-      const wakeUI = () => { uiEl.classList.remove("ui-hidden"); schedHide(); };
+      const wakeUI = e => { if (e && e.type === "keydown" && (e.repeat || /^(Key[WASD]|Shift|Space|Arrow)/.test(e.code))) return; uiEl.classList.remove("ui-hidden"); schedHide(); };
       const wakeEvs = ["pointerdown", "touchstart", "pointermove", "wheel", "keydown"];
       wakeEvs.forEach(ev => window.addEventListener(ev, wakeUI, { passive: true }));
       uiEl.addEventListener("input", wakeUI);
@@ -1002,7 +996,7 @@ export default function App() {
         trees.dispose(); grass.dispose(); rocks.dispose(); sand.dispose(); sea.dispose(); sky.dispose();
       });
 
-      let lastT = performance.now(), hudT = 0;
+      let lastT = performance.now(), hudT = 0, frameIdx = 0;
       const frame = now => {
         if (!alive) return;
         rafId = requestAnimationFrame(frame);
@@ -1015,7 +1009,6 @@ export default function App() {
           walker.keys.KeyD = joy.x > 0.25; walker.keys.KeyA = joy.x < -0.25;
         }
 
-        // Arrow-key smooth camera look (up/down/left/right)
         const keyPitch = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0);
         const keyYaw = (lookKeys.left ? 1 : 0) - (lookKeys.right ? 1 : 0);
         if (keyPitch !== 0 || keyYaw !== 0) {
@@ -1055,12 +1048,8 @@ export default function App() {
               walker.keys.KeyW = true;
               walker.keys.ShiftLeft = true;
             }
-            walker.update(dt);
-            // Guarantee full up/down pitch freedom after walker.update
             walker.pitch = clamp(walker.pitch, -1.48, 1.48);
-            threeCam.rotation.order = "YXZ";
-            threeCam.rotation.y = walker.yaw;
-            threeCam.rotation.x = walker.pitch;
+            walker.update(dt);
           }
         }
         syncCamera();
@@ -1069,9 +1058,8 @@ export default function App() {
         const pz = st.aerial ? orbit.tz : walker.pos.z;
         const lInf = sampleLand(px, pz), landY = lInf.h;
 
-        // Update GTA Radar Minimap
         const heading = Math.atan2(cam.fwd[0], -cam.fwd[2]);
-        drawMinimap(px, pz, heading);
+        drawMinimap(px, pz, heading, now);
 
         const seaProx = st.aerial ? 0.85 : 1 - smoothstep(0.5, 14.0, landY);
         ambience.setLayerTrim("birds", lerp(0, -24, seaProx));
@@ -1102,7 +1090,9 @@ export default function App() {
           refs.info.current.textContent = `${z} | ${Math.round(avgFps)} FPS | Hs ${sea.state.hs.toFixed(1)}m`;
         }
 
-        grass.renderShadow(cam, landTex, metaTex);
+        if ((frameIdx++ & 3) === 0) {
+          grass.renderShadow(cam, landTex, metaTex);
+        }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fb);
         gl.viewport(0, 0, sceneFBO.w, sceneFBO.h);
@@ -1188,8 +1178,8 @@ export default function App() {
         <button data-h="13.8">Day</button>
         <button data-h="17.65">Sunset</button>
         <button data-h="0.5">Midnight</button>
-        <button className="ah" ref={refs.aerial}>Aerial: Off</button>
-        <button className="ah active" ref={refs.ah}>Auto Hide: On</button>
+        <button className="ah" ref={refs.aerial}>Aerial</button>
+        <button className="ah active" ref={refs.ah}>Auto Hide</button>
         <button className="rst" ref={refs.rst}>Reset</button>
         <label>Time <input ref={refs.hour} type="range" min="0" max="24" step="0.05" defaultValue="13.8" /></label>
         <label>Wind <input ref={refs.wind} type="range" min="2" max="18" step="0.5" defaultValue="6.5" /></label>

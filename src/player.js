@@ -467,7 +467,7 @@ export class Walker {
 
   attach(dom) {
     this.dom = dom;
-    const down = (e) => { this.keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); };
+    const down = (e) => { if (e.repeat) return; this.keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); };
     const up = (e) => { this.keys[e.code] = false; };
     const clear = () => { for (const c of Object.keys(this.keys)) this.keys[c] = false; this._jumpHeld = false; this._jumpQueued = false; };
     const click = () => { if (!this.pointerLock || document.pointerLockElement === dom) return; const r = dom.requestPointerLock(); if (r && r.catch) r.catch(() => {}); };
@@ -556,6 +556,7 @@ export class Walker {
       const u = clamp(this.jumpTime / LAND_TIME, 0, 1); this.jumpLand = u < 0.3 ? smoothstep(0, 0.3, u) : 1 - smoothstep(0.3, 1, u); this.jumpCrouch = this.jumpLand * 0.65;
       if (u >= 1) { this.jumpState = 'grounded'; this.jumpTime = 0; this.jumpCrouch = 0; this.jumpLand = 0; }
     } else { this.grounded = true; this.jumpAir = lerp(this.jumpAir, 0, kAir); this.jumpCrouch = 0; this.pos.y += (groundY - this.pos.y) * kGround; }
+    if (this.pos.y < groundY) { this.pos.y = groundY; if (this.verticalVelocity < 0) this.verticalVelocity = 0; }
     this.jumpHeight = Math.max(0, this.pos.y - groundY);
   }
 
@@ -563,7 +564,11 @@ export class Walker {
     const x0 = this.pos.x, z0 = this.pos.z, t = this.terrain;
     const climbable = (x, z) => { const e = 0.45, nx = t.height(x - e, z) - t.height(x + e, z), ny = 2 * e, nz = t.height(x, z - e) - t.height(x, z + e); return ny / Math.hypot(nx, ny, nz) > MAX_SLOPE; };
     let mx = 0, mz = 0;
-    if (!this.grounded) { mx = dx; mz = dz; }
+    const feetY0 = this.pos.y - EYE;
+    if (!this.grounded) {
+      if (t.height(x0 + dx, z0) <= feetY0 + 0.55) mx = dx; else this.vel.x = 0;
+      if (t.height(x0 + mx, z0 + dz) <= feetY0 + 0.55) mz = dz; else this.vel.z = 0;
+    }
     else { if (climbable(x0 + dx, z0)) mx = dx; else if (Math.abs(dx) > 1e-8) this.vel.x = 0; if (climbable(x0 + mx, z0 + dz)) mz = dz; else if (Math.abs(dz) > 1e-8) this.vel.z = 0; }
     if (this.collision) { const feetY = this.pos.y - EYE, hit = this.collision.move(this.pos.x, this.pos.z, mx, mz, feetY, feetY + this.height, this.radius, this.vel); this.pos.x = hit.x; this.pos.z = hit.z; }
     else { this.pos.x += mx; this.pos.z += mz; }
@@ -581,10 +586,15 @@ export class Walker {
     this.gaitBounce = bobY;
     const breathe = Math.sin(this._time * 1.35) * 0.0025 * (1 - moving * 0.7), cam = this.camera, cos = Math.cos(this._camYaw), sin = Math.sin(this._camYaw);
     const tx = this.pos.x + bobX * cos, ty = this.pos.y + bobY + breathe - this.jumpCrouch * 0.09, tz = this.pos.z - bobX * sin;
-    this._camPos.x += (tx - this._camPos.x) * kPos;
-    this._camPos.y += (ty - this._camPos.y) * kPos;
-    this._camPos.z += (tz - this._camPos.z) * kPos;
+    this._camPos.x = tx; this._camPos.y += (ty - this._camPos.y) * kPos; this._camPos.z = tz;
 
+    const rC = 0.45, cx = this._camPos.x, cz = this._camPos.z, tH = this.terrain;
+    const minCamY = Math.max(
+      tH.height(cx, cz),
+      tH.height(cx + rC, cz), tH.height(cx - rC, cz),
+      tH.height(cx, cz + rC), tH.height(cx, cz - rC)
+    ) + 0.45;
+    if (this._camPos.y < minCamY) this._camPos.y = minCamY;
     cam.position.copy(this._camPos);
     cam.rotation.set(this._camPitch, this._camYaw, roll, 'YXZ');
     const nextFov = lerp(cam.fov, this._baseFov + this.runBlend * 3.0, response(5.0, dt));
